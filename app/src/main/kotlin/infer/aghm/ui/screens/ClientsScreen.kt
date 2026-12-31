@@ -52,6 +52,7 @@ fun ClientsScreen(
     viewModel: AghmViewModel,
     outerBottomPadding: Dp,
     onOpenClientDetail: (AghmRoute.ClientDetail) -> Unit,
+    onSearchExpandedChange: (Boolean) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -62,6 +63,8 @@ fun ClientsScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(searchExpanded) { onSearchExpandedChange(searchExpanded) }
+    DisposableEffect(Unit) { onDispose { onSearchExpandedChange(false) } }
     val searchQueryState = rememberTextFieldState()
     var activeFilterQuery by remember { mutableStateOf("") }
 
@@ -156,10 +159,11 @@ fun ClientsScreen(
             },
             floatingActionButton = {
                 Box(modifier = Modifier.padding(bottom = outerBottomPadding + 16.dp)) {
+                    // Use surfaceContainer so blue FAB color appears only near the very end of collapse!
                     val fabModifier = Modifier.navTransitionSource(
                         route = newClientRoute,
                         cornerRadius = 0.dp,
-                        containerColor = MiuixTheme.colorScheme.primary,
+                        containerColor = MiuixTheme.colorScheme.surfaceContainer,
                         shape = CircleShape,
                         sourceKey = "fab_new_client",
                     )
@@ -223,6 +227,8 @@ fun ClientsScreen(
                                 tabs = listOf("Все", "Постоянные", "Обнаружены"),
                                 selectedIndex = selectedTab,
                                 onSelect = { selectedTab = it },
+                                backdrop = backdrop,
+                                useGlass = state.uiPrefs.useGlass,
                             )
                         }
 

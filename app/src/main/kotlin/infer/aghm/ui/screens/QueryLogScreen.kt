@@ -49,6 +49,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 fun QueryLogScreen(
     viewModel: AghmViewModel,
     outerBottomPadding: Dp,
+    onSearchExpandedChange: (Boolean) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -58,6 +59,8 @@ fun QueryLogScreen(
     val pullState = rememberPullToRefreshState(refreshThreshold = 0.25f)
 
     var searchExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(searchExpanded) { onSearchExpandedChange(searchExpanded) }
+    DisposableEffect(Unit) { onDispose { onSearchExpandedChange(false) } }
     val searchQueryState = rememberTextFieldState(initialText = state.queryLogSearch)
     var selectedEntry by remember { mutableStateOf<QueryLogEntry?>(null) }
     var showClearDialog by remember { mutableStateOf(false) }

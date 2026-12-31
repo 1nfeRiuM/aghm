@@ -1,6 +1,7 @@
 package infer.aghm.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,6 +9,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -24,10 +28,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import infer.aghm.data.model.StatsResponse
+import infer.aghm.data.model.UiPreferences
 import infer.aghm.data.model.UpdateUiState
 import infer.aghm.state.AghmViewModel
 import infer.aghm.ui.components.*
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -35,8 +42,10 @@ import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.utils.springAnimateToPage
 import java.util.Locale
 
 @Composable
@@ -370,11 +379,13 @@ fun DashboardScreen(
                                 }
                             }
 
-                            // Unified Compact Top Activity Card (4 tabs + progress bars + "Все записи >")
+                            // Unified Compact Top Activity Card (4 tabs + swipeable pager + progress bars)
                             item(key = "top_activity_title") { SmallTitle(text = "Топ активности") }
                             item(key = "top_activity_card") {
                                 TopActivityCard(
                                     stats = stats,
+                                    uiPrefs = state.uiPrefs,
+                                    backdrop = backdrop,
                                     selectedTab = topActivityTab,
                                     onSelectTab = { topActivityTab = it },
                                     onShowAll = { showAllTopSheet = true },
@@ -450,12 +461,11 @@ fun DashboardScreen(
                 uiPrefs = state.uiPrefs,
                 backdrop = backdrop,
                 onDismissRequest = { showAllTopSheet = false },
+                expandableToFull = true,
             ) {
                 val maxCount = (fullList.firstOrNull()?.second ?: 1L).coerceAtLeast(1L)
                 LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 460.dp),
+                    modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
@@ -503,67 +513,99 @@ private fun extractTopActivityEntries(stats: StatsResponse, tab: Int): List<Pair
 @Composable
 private fun TopActivityCard(
     stats: StatsResponse,
+    uiPrefs: UiPreferences,
+    backdrop: LayerBackdrop?,
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     onShowAll: () -> Unit,
 ) {
     val tabs = remember { listOf("Запросы", "Блоки", "Клиенты", "Апстримы") }
-    val allItems = remember(stats, selectedTab) { extractTopActivityEntries(stats, selectedTab) }
-    val visibleItems = remember(allItems) { allItems.take(4) }
-    val maxCount = (allItems.firstOrNull()?.second ?: 1L).coerceAtLeast(1L)
-    val accentColor = if (selectedTab == 1) Color(0xFFE53935) else MiuixTheme.colorScheme.primary
+    val pagerState = rememberPagerState(initialPage = selectedTab, pageCount = { tabs.size })
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage != selectedTab) {
+            onSelectTab(pagerState.currentPage)
+        }
+    }
+
+    val flingBehavior = PagerDefaults.flingBehavior(
+        state = pagerState,
+        snapAnimationSpec = PagerNavigationSpringSpec,
+    )
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f)),
         insideMargin = PaddingValues(14.dp),
     ) {
         HyperSegmentedTabs(
             tabs = tabs,
-            selectedIndex = selectedTab,
-            onSelect = onSelectTab,
+            selectedIndex = pagerState.currentPage,
+            onSelect = { idx ->
+                onSelectTab(idx)
+                scope.launch { pagerState.springAnimateToPage(idx) }
+            },
+            backdrop = backdrop,
+            useGlass = uiPrefs.useGlass,
         )
         Spacer(Modifier.height(14.dp))
-        if (visibleItems.isEmpty()) {
-            Text(
-                text = "Нет данных за выбранный период",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                visibleItems.forEach { (name, count) ->
-                    TopActivityBarRow(
-                        name = name,
-                        count = count,
-                        maxCount = maxCount,
-                        accentColor = accentColor,
+        HorizontalPager(
+            state = pagerState,
+            flingBehavior = flingBehavior,
+            beyondViewportPageCount = 1,
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            val allItems = remember(stats, page) { extractTopActivityEntries(stats, page) }
+            val visibleItems = remember(allItems) { allItems.take(4) }
+            val maxCount = (allItems.firstOrNull()?.second ?: 1L).coerceAtLeast(1L)
+            val accentColor = if (page == 1) Color(0xFFE53935) else MiuixTheme.colorScheme.primary
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (visibleItems.isEmpty()) {
+                    Text(
+                        text = "Нет данных за выбранный период",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(vertical = 8.dp),
                     )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        visibleItems.forEach { (name, count) ->
+                            TopActivityBarRow(
+                                name = name,
+                                count = count,
+                                maxCount = maxCount,
+                                accentColor = accentColor,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    GlassSheetDivider()
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onShowAll)
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${visibleItems.size} из ${allItems.size}",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Text(
+                            text = "Все записи >",
+                            style = MiuixTheme.textStyles.footnote1,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.primary,
+                        )
+                    }
                 }
-            }
-            Spacer(Modifier.height(14.dp))
-            GlassSheetDivider()
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onShowAll)
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "${visibleItems.size} из ${allItems.size}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Text(
-                    text = "Все записи >",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.primary,
-                )
             }
         }
     }

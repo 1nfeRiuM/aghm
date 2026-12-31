@@ -228,6 +228,7 @@ private fun MainTabsHost(
     val scope = rememberCoroutineScope()
     val mainPagerState = remember(pagerState, scope) { AghmPagerState(pagerState, scope) }
     val backdrop = rememberHyperBackdrop(state.uiPrefs)
+    var isSearchOverlayOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(mainPagerState) {
         snapshotFlow { mainPagerState.pagerState.currentPage }
@@ -308,6 +309,7 @@ private fun MainTabsHost(
         ) {
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = !isSearchOverlayOpen,
                 flingBehavior = flingBehavior,
                 beyondViewportPageCount = 1,
                 modifier = Modifier.fillMaxSize(),
@@ -322,6 +324,7 @@ private fun MainTabsHost(
                     1 -> QueryLogScreen(
                         viewModel = viewModel,
                         outerBottomPadding = innerPadding.calculateBottomPadding(),
+                        onSearchExpandedChange = { isSearchOverlayOpen = it },
                     )
                     2 -> FilteringScreen(
                         viewModel = viewModel,
@@ -331,6 +334,7 @@ private fun MainTabsHost(
                         viewModel = viewModel,
                         outerBottomPadding = innerPadding.calculateBottomPadding(),
                         onOpenClientDetail = onOpenClientDetail,
+                        onSearchExpandedChange = { isSearchOverlayOpen = it },
                     )
                     4 -> SettingsScreen(
                         viewModel = viewModel,

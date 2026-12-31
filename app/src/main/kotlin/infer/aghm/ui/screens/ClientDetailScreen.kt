@@ -3,6 +3,8 @@ package infer.aghm.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,6 +13,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -104,6 +107,12 @@ fun ClientDetailScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
+    // Defer heavy below-the-fold sections by 1 frame so Expansion opening has ZERO Frame-1 hitch!
+    var contentReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        contentReady = true
+    }
 
     val parsedIds = idsState.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
     val firstClientId = parsedIds.firstOrNull { CLIENT_ID_REGEX.matches(it) }
@@ -386,223 +395,227 @@ fun ClientDetailScreen(
                     }
                 }
 
-                // SNI-Proxy section (replaces bare policy switch, preserves all saved settings!)
-                item(key = "sni_title") { SmallTitle(text = "SNI-прокси") }
-                item(key = "sni_card") {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        SwitchPreference(
-                            title = "SNI-прокси для всех доменов",
-                            summary = "Временно перенаправляет все публичные домены клиента на указанный SNI-прокси с сохранением остальных настроек",
-                            checked = sniEnabled,
-                            onCheckedChange = { sniEnabled = it },
-                        )
-                        Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Column {
-                                LabeledFieldHeader("IPv4 адрес SNI-прокси")
-                                TextField(
-                                    state = sniIpv4State,
-                                    label = "185.58.204.40",
-                                    useLabelAsPlaceholder = true,
+                // SNI-Proxy & below-the-fold sections deferred by 1 frame for silky 120fps Expansion opening
+                if (contentReady) {
+                    item(key = "sni_title") { SmallTitle(text = "SNI-прокси") }
+                    item(key = "sni_card") {
+                        AnimatedVisibility(visible = true, enter = fadeIn()) {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                SwitchPreference(
+                                    title = "SNI-прокси для всех доменов",
+                                    summary = "Временно перенаправляет все публичные домены клиента на указанный SNI-прокси с сохранением остальных настроек",
+                                    checked = sniEnabled,
+                                    onCheckedChange = { sniEnabled = it },
                                 )
-                            }
-                            Column {
-                                LabeledFieldHeader("IPv6 адрес SNI-прокси (опционально)")
-                                TextField(
-                                    state = sniIpv6State,
-                                    label = "2001:db8::1",
-                                    useLabelAsPlaceholder = true,
-                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column {
+                                        LabeledFieldHeader("IPv4 адрес SNI-прокси")
+                                        TextField(
+                                            state = sniIpv4State,
+                                            label = "185.58.204.40",
+                                            useLabelAsPlaceholder = true,
+                                        )
+                                    }
+                                    Column {
+                                        LabeledFieldHeader("IPv6 адрес SNI-прокси (опционально)")
+                                        TextField(
+                                            state = sniIpv6State,
+                                            label = "2001:db8::1",
+                                            useLabelAsPlaceholder = true,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
-                }
 
-                // Advanced Per-Client Encrypted DNS Policy (QPS, Quotas, Rewrites)
-                item(key = "policy_title") { SmallTitle(text = "Лимиты, квоты и перезаписи") }
-                item(key = "policy_card") {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        SwitchPreference(
-                            title = "Расширенная политика DNS",
-                            summary = "QPS, квоты, срок действия, домены и перезаписи",
-                            checked = showAdvancedPolicy,
-                            onCheckedChange = { showAdvancedPolicy = it },
-                        )
-                        if (showAdvancedPolicy) {
+                    // Advanced Per-Client Encrypted DNS Policy (QPS, Quotas, Rewrites)
+                    item(key = "policy_title") { SmallTitle(text = "Лимиты, квоты и перезаписи") }
+                    item(key = "policy_card") {
+                        Card(modifier = Modifier.fillMaxWidth()) {
                             SwitchPreference(
-                                title = "Отключить доступ (Kill Switch)",
-                                summary = "Отклонять все шифрованные DNS-запросы (REFUSED)",
-                                checked = policyDisabled,
-                                onCheckedChange = { policyDisabled = it },
+                                title = "Расширенная политика DNS",
+                                summary = "QPS, квоты, срок действия, домены и перезаписи",
+                                checked = showAdvancedPolicy,
+                                onCheckedChange = { showAdvancedPolicy = it },
                             )
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        LabeledFieldHeader("QPS (0 = ∞)")
-                                        TextField(state = rateState, label = "0", useLabelAsPlaceholder = true)
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        LabeledFieldHeader("Burst (0 = rate)")
-                                        TextField(state = burstState, label = "0", useLabelAsPlaceholder = true)
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        LabeledFieldHeader("Дневная квота")
-                                        TextField(state = dailyState, label = "0", useLabelAsPlaceholder = true)
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        LabeledFieldHeader("Месячная квота")
-                                        TextField(state = monthlyState, label = "0", useLabelAsPlaceholder = true)
-                                    }
-                                }
-                                Column {
-                                    LabeledFieldHeader("Срок действия (RFC3339)")
-                                    TextField(state = expiresState, label = "2027-01-01T00:00:00Z", useLabelAsPlaceholder = true)
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            if (showAdvancedPolicy) {
+                                SwitchPreference(
+                                    title = "Отключить доступ (Kill Switch)",
+                                    summary = "Отклонять все шифрованные DNS-запросы (REFUSED)",
+                                    checked = policyDisabled,
+                                    onCheckedChange = { policyDisabled = it },
+                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    listOf("+7д" to 7L, "+30д" to 30L, "+1г" to 365L).forEach { (label, days) ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            LabeledFieldHeader("QPS (0 = ∞)")
+                                            TextField(state = rateState, label = "0", useLabelAsPlaceholder = true)
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            LabeledFieldHeader("Burst (0 = rate)")
+                                            TextField(state = burstState, label = "0", useLabelAsPlaceholder = true)
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            LabeledFieldHeader("Дневная квота")
+                                            TextField(state = dailyState, label = "0", useLabelAsPlaceholder = true)
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            LabeledFieldHeader("Месячная квота")
+                                            TextField(state = monthlyState, label = "0", useLabelAsPlaceholder = true)
+                                        }
+                                    }
+                                    Column {
+                                        LabeledFieldHeader("Срок действия (RFC3339)")
+                                        TextField(state = expiresState, label = "2027-01-01T00:00:00Z", useLabelAsPlaceholder = true)
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        listOf("+7д" to 7L, "+30д" to 30L, "+1г" to 365L).forEach { (label, days) ->
+                                            TextButton(
+                                                text = label,
+                                                onClick = {
+                                                    val iso = Instant.now().plus(days, ChronoUnit.DAYS)
+                                                        .truncatedTo(ChronoUnit.SECONDS).toString()
+                                                    expiresState.setTextAndPlaceCursorAtEnd(iso)
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
                                         TextButton(
-                                            text = label,
-                                            onClick = {
-                                                val iso = Instant.now().plus(days, ChronoUnit.DAYS)
-                                                    .truncatedTo(ChronoUnit.SECONDS).toString()
-                                                expiresState.setTextAndPlaceCursorAtEnd(iso)
-                                            },
+                                            text = "Сброс",
+                                            onClick = { expiresState.setTextAndPlaceCursorAtEnd("") },
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
-                                    TextButton(
-                                        text = "Сброс",
-                                        onClick = { expiresState.setTextAndPlaceCursorAtEnd("") },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                Column {
-                                    LabeledFieldHeader("Разрешённые домены")
-                                    TextField(
-                                        state = allowedDomainsState,
-                                        label = "*.example.org",
-                                        useLabelAsPlaceholder = true,
-                                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
-                                    )
-                                }
-                                Column {
-                                    LabeledFieldHeader("Заблокированные домены")
-                                    TextField(
-                                        state = blockedDomainsState,
-                                        label = "*.ads.example.org",
-                                        useLabelAsPlaceholder = true,
-                                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
-                                    )
+                                    Column {
+                                        LabeledFieldHeader("Разрешённые домены")
+                                        TextField(
+                                            state = allowedDomainsState,
+                                            label = "*.example.org",
+                                            useLabelAsPlaceholder = true,
+                                            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
+                                        )
+                                    }
+                                    Column {
+                                        LabeledFieldHeader("Заблокированные домены")
+                                        TextField(
+                                            state = blockedDomainsState,
+                                            label = "*.ads.example.org",
+                                            useLabelAsPlaceholder = true,
+                                            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                if (showAdvancedPolicy) {
-                    item(key = "rewrites_title") { SmallTitle(text = "Персональные DNS-перезаписи (${rewrites.size})") }
-                    item(key = "rewrites_card") {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            if (rewrites.isEmpty()) {
-                                BasicComponent(
-                                    title = "Нет персональных перезаписей",
-                                    summary = "Поддерживаются типы A, AAAA, CNAME и NXDOMAIN",
-                                )
-                            } else {
-                                rewrites.forEachIndexed { index, rw ->
+                    if (showAdvancedPolicy) {
+                        item(key = "rewrites_title") { SmallTitle(text = "Персональные DNS-перезаписи (${rewrites.size})") }
+                        item(key = "rewrites_card") {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                if (rewrites.isEmpty()) {
                                     BasicComponent(
-                                        title = rw.domain,
-                                        summary = if (rw.type == "NXDOMAIN") "NXDOMAIN" else "${rw.type} → ${rw.answer}",
-                                        endActions = {
-                                            IconButton(onClick = {
-                                                rewrites = rewrites.toMutableList().also { it.removeAt(index) }
-                                            }) {
-                                                Icon(
-                                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
-                                                    contentDescription = "Удалить",
-                                                    tint = Color(0xFFE53935),
-                                                )
-                                            }
-                                        },
+                                        title = "Нет персональных перезаписей",
+                                        summary = "Поддерживаются типы A, AAAA, CNAME и NXDOMAIN",
+                                    )
+                                } else {
+                                    rewrites.forEachIndexed { index, rw ->
+                                        BasicComponent(
+                                            title = rw.domain,
+                                            summary = if (rw.type == "NXDOMAIN") "NXDOMAIN" else "${rw.type} → ${rw.answer}",
+                                            endActions = {
+                                                IconButton(onClick = {
+                                                    rewrites = rewrites.toMutableList().also { it.removeAt(index) }
+                                                }) {
+                                                    Icon(
+                                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
+                                                        contentDescription = "Удалить",
+                                                        tint = Color(0xFFE53935),
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                                Box(modifier = Modifier.padding(12.dp)) {
+                                    TextButton(
+                                        text = "Добавить перезапись",
+                                        onClick = { showAddRewriteSheet = true },
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
                             }
-                            Box(modifier = Modifier.padding(12.dp)) {
-                                TextButton(
-                                    text = "Добавить перезапись",
-                                    onClick = { showAddRewriteSheet = true },
-                                    modifier = Modifier.fillMaxWidth(),
+                        }
+                    }
+
+                    item(key = "std_title") { SmallTitle(text = "Общие параметры клиента") }
+                    item(key = "std_card") {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = "Использовать глобальные настройки",
+                                checked = useGlobalSettings,
+                                onCheckedChange = { useGlobalSettings = it },
+                            )
+                            if (!useGlobalSettings) {
+                                SwitchPreference(
+                                    title = "Фильтрация",
+                                    checked = filteringEnabled,
+                                    onCheckedChange = { filteringEnabled = it },
+                                )
+                                SwitchPreference(
+                                    title = "Безопасный просмотр",
+                                    checked = safebrowsingEnabled,
+                                    onCheckedChange = { safebrowsingEnabled = it },
+                                )
+                                SwitchPreference(
+                                    title = "Родительский контроль",
+                                    checked = parentalEnabled,
+                                    onCheckedChange = { parentalEnabled = it },
+                                )
+                            }
+                            SwitchPreference(
+                                title = "Игнорировать в журнале запросов",
+                                checked = ignoreQuerylog,
+                                onCheckedChange = { ignoreQuerylog = it },
+                            )
+                            SwitchPreference(
+                                title = "Игнорировать в статистике",
+                                checked = ignoreStatistics,
+                                onCheckedChange = { ignoreStatistics = it },
+                            )
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                LabeledFieldHeader("Персональные Upstream DNS (опционально)")
+                                TextField(
+                                    state = upstreamsState,
+                                    label = "https://dns.quad9.net/dns-query",
+                                    useLabelAsPlaceholder = true,
+                                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 4),
                                 )
                             }
                         }
                     }
-                }
 
-                item(key = "std_title") { SmallTitle(text = "Общие параметры клиента") }
-                item(key = "std_card") {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        SwitchPreference(
-                            title = "Использовать глобальные настройки",
-                            checked = useGlobalSettings,
-                            onCheckedChange = { useGlobalSettings = it },
+                    item(key = "save_btn") {
+                        TextButton(
+                            text = if (isSaving) "Сохранение..." else "Сохранить клиента",
+                            enabled = !isSaving,
+                            onClick = { save() },
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        if (!useGlobalSettings) {
-                            SwitchPreference(
-                                title = "Фильтрация",
-                                checked = filteringEnabled,
-                                onCheckedChange = { filteringEnabled = it },
-                            )
-                            SwitchPreference(
-                                title = "Безопасный просмотр",
-                                checked = safebrowsingEnabled,
-                                onCheckedChange = { safebrowsingEnabled = it },
-                            )
-                            SwitchPreference(
-                                title = "Родительский контроль",
-                                checked = parentalEnabled,
-                                onCheckedChange = { parentalEnabled = it },
-                            )
-                        }
-                        SwitchPreference(
-                            title = "Игнорировать в журнале запросов",
-                            checked = ignoreQuerylog,
-                            onCheckedChange = { ignoreQuerylog = it },
-                        )
-                        SwitchPreference(
-                            title = "Игнорировать в статистике",
-                            checked = ignoreStatistics,
-                            onCheckedChange = { ignoreStatistics = it },
-                        )
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            LabeledFieldHeader("Персональные Upstream DNS (опционально)")
-                            TextField(
-                                state = upstreamsState,
-                                label = "https://dns.quad9.net/dns-query",
-                                useLabelAsPlaceholder = true,
-                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 4),
-                            )
-                        }
                     }
-                }
-
-                item(key = "save_btn") {
-                    TextButton(
-                        text = if (isSaving) "Сохранение..." else "Сохранить клиента",
-                        enabled = !isSaving,
-                        onClick = { save() },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
         }

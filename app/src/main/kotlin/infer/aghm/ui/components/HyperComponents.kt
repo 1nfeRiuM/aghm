@@ -1,28 +1,36 @@
 package infer.aghm.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +44,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -387,16 +396,20 @@ fun HourlyQueriesChart(
             Canvas(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .clipToBounds(),
             ) {
-                if (queries.isEmpty()) return@Canvas
+                if (queries.isEmpty() || size.width <= 0f) return@Canvas
                 val count = queries.size
-                val gap = 4.dp.toPx()
-                val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(3.dp.toPx())
+                val slotWidth = size.width / count.toFloat()
+                val gap = (slotWidth * 0.28f).coerceIn(1.dp.toPx(), 4.dp.toPx())
+                val barWidth = (slotWidth - gap).coerceAtLeast(1.5.dp.toPx())
+                val totalUsed = count * barWidth + (count - 1) * gap
+                val startX = ((size.width - totalUsed) / 2f).coerceAtLeast(0f)
                 val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
 
                 for (i in 0 until count) {
-                    val x = i * (barWidth + gap)
+                    val x = startX + i * (barWidth + gap)
                     val totalRatio = (queries[i].toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
                     val blockedRatio = ((blocked.getOrNull(i) ?: 0L).toFloat() / maxVal.toFloat()).coerceIn(0f, totalRatio)
 
@@ -407,7 +420,7 @@ fun HourlyQueriesChart(
                         cornerRadius = radius,
                     )
 
-                    val totalHeight = (size.height * totalRatio).coerceAtLeast(if (queries[i] > 0) 4.dp.toPx() else 0f)
+                    val totalHeight = (size.height * totalRatio).coerceAtLeast(if (queries[i] > 0) 3.dp.toPx() else 0f)
                     if (totalHeight > 0f) {
                         drawRoundRect(
                             color = primaryColor,
@@ -417,7 +430,7 @@ fun HourlyQueriesChart(
                         )
                     }
 
-                    val blockedHeight = (size.height * blockedRatio).coerceAtLeast(if ((blocked.getOrNull(i) ?: 0L) > 0) 3.dp.toPx() else 0f)
+                    val blockedHeight = (size.height * blockedRatio).coerceAtLeast(if ((blocked.getOrNull(i) ?: 0L) > 0) 2.dp.toPx() else 0f)
                     if (blockedHeight > 0f) {
                         drawRoundRect(
                             color = blockedColor,
@@ -459,36 +472,24 @@ fun HyperSegmentedTabs(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    backdrop: LayerBackdrop? = null,
+    useGlass: Boolean = true,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        tabs.forEachIndexed { idx, label ->
-            val active = selectedIndex == idx
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (active) MiuixTheme.colorScheme.primary else Color.Transparent)
-                    .clickable { onSelect(idx) }
-                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 12.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (active) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+    if (useGlass && backdrop != null) {
+        GlassSegmentedTabRow(
+            tabs = tabs,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            backdrop = backdrop,
+            modifier = modifier.fillMaxWidth(),
+        )
+    } else {
+        TabRowWithContour(
+            tabs = tabs,
+            selectedTabIndex = selectedIndex,
+            onTabSelected = onSelect,
+            modifier = modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -551,12 +552,22 @@ fun HyperBottomSheet(
     uiPrefs: UiPreferences,
     backdrop: LayerBackdrop?,
     onDismissRequest: () -> Unit,
+    expandableToFull: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    var expanded by remember(show) { mutableStateOf(false) }
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp.dp
+    val animatedHeight by animateDpAsState(
+        targetValue = if (expanded) screenHeightDp * 0.84f else screenHeightDp * 0.50f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 340f),
+        label = "sheetExpandHeight",
+    )
+
     if (uiPrefs.useGlass) {
         GlassBottomSheet(
             show = show,
             title = title,
+            insideMargin = DpSize(0.dp, 0.dp),
             backdrop = backdrop,
             progressiveBlur = uiPrefs.enableBlur,
             onDismissRequest = onDismissRequest,
@@ -574,7 +585,50 @@ fun HyperBottomSheet(
                 }
             },
             content = { sheetPadding ->
-                Box(modifier = Modifier.padding(sheetPadding)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(sheetPadding)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 16.dp)
+                        .then(
+                            if (expandableToFull) {
+                                Modifier.height(animatedHeight)
+                            } else {
+                                Modifier
+                            },
+                        ),
+                ) {
+                    if (expandableToFull) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pointerInput(Unit) {
+                                    var totalDrag = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = { totalDrag = 0f },
+                                        onVerticalDrag = { _, dragAmount ->
+                                            totalDrag += dragAmount
+                                            if (totalDrag < -48f && !expanded) {
+                                                expanded = true
+                                            } else if (totalDrag > 48f && expanded) {
+                                                expanded = false
+                                            }
+                                        },
+                                    )
+                                }
+                                .clickable { expanded = !expanded }
+                                .padding(bottom = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (expanded) "Свернуть ↓" else "Потяните вверх на весь экран ↑",
+                                fontSize = 11.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
                     content()
                 }
             },
@@ -593,7 +647,16 @@ fun HyperBottomSheet(
                     )
                 }
             },
-            content = content,
+            content = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
+                ) {
+                    content()
+                }
+            },
         )
     }
 }
