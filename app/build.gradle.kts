@@ -77,6 +77,10 @@ android {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf"))
+}
+
 dependencies {
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)

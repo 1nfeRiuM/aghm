@@ -309,9 +309,14 @@ fun FilteringScreen(
         }
     }
 
-    val activeListsCount = filtering?.filters?.count { it.enabled } ?: 0
-    val actualRulesCount = remember(filtering?.userRules) {
-        parseRuleCategories(filtering?.userRules.orEmpty()).sumOf { it.rules.size }
+    val activeListsCount = remember(filtering?.filters) {
+        filtering?.filters?.count { it.enabled } ?: 0
+    }
+    val allRuleCategories = remember(filtering?.userRules) {
+        parseRuleCategories(filtering?.userRules.orEmpty())
+    }
+    val actualRulesCount = remember(allRuleCategories) {
+        allRuleCategories.sumOf { it.rules.size }
     }
 
     Scaffold(
@@ -456,6 +461,7 @@ fun FilteringScreen(
                             )
                             else -> UserRulesTabContent(
                                 viewModel = viewModel,
+                                allCategories = allRuleCategories,
                                 isRawMode = isRawRulesMode,
                                 rawRulesState = rawRulesState,
                                 scrollBehavior = scrollBehavior,
@@ -842,6 +848,7 @@ private fun GlobalRewritesTabContent(
 @Composable
 private fun UserRulesTabContent(
     viewModel: AghmViewModel,
+    allCategories: List<RuleCategoryGroup>,
     isRawMode: Boolean,
     rawRulesState: androidx.compose.foundation.text.input.TextFieldState,
     scrollBehavior: ScrollBehavior,
@@ -849,7 +856,6 @@ private fun UserRulesTabContent(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val userRules = state.filteringStatus?.userRules.orEmpty()
-    val allCategories = remember(userRules) { parseRuleCategories(userRules) }
     val collapsedMap = remember { mutableStateMapOf<String, Boolean>() }
 
     var filterChip by remember { mutableIntStateOf(0) }
@@ -1016,9 +1022,13 @@ private fun UserRulesTabContent(
                         }
                     }
                 } else {
-                    items(filteredCategories, key = { it.title }) { group ->
+                    items(
+                        items = filteredCategories,
+                        key = { it.title },
+                        contentType = { "rule_category" },
+                    ) { group ->
                         val isCollapsed = collapsedMap[group.title] == true
-                        val activeInGroup = group.rules.count { it.enabled }
+                        val activeInGroup = remember(group.rules) { group.rules.count { it.enabled } }
                         val anyEnabled = activeInGroup > 0
 
                         Card(

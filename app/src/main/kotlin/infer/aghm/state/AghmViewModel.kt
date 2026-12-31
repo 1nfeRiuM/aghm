@@ -1,6 +1,7 @@
 package infer.aghm.state
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import infer.aghm.AghmApp
@@ -9,13 +10,18 @@ import infer.aghm.data.model.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import java.security.SecureRandom
 
+@Immutable
 data class AghmUiState(
     val servers: List<ServerProfile> = emptyList(),
     val activeServerId: String? = null,
@@ -67,6 +73,16 @@ class AghmViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _state = MutableStateFlow(AghmUiState())
     val state: StateFlow<AghmUiState> = _state.asStateFlow()
+
+    val uiPrefs: StateFlow<UiPreferences> = _state
+        .map { it.uiPrefs }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, _state.value.uiPrefs)
+
+    val toastMessage: StateFlow<String?> = _state
+        .map { it.toastMessage }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private var apiClient: AghApiClient? = null
 

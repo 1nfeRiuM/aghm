@@ -288,6 +288,7 @@ fun ClientsScreen(
                                 items(
                                     items = filteredPersistent,
                                     key = { "client_${it.name}" },
+                                    contentType = { "persistent_client" },
                                 ) { client ->
                                     val destination = AghmRoute.ClientDetail(clientName = client.name)
                                     ClientPolicyCard(
@@ -500,6 +501,14 @@ private fun ClientPolicyCard(
     val policy = client.dnsPolicy
     val usage = client.dnsPolicyUsage
     val sniEnabled = policy?.sniProxy?.enabled == true
+    val idsText = remember(client.ids) { client.ids.joinToString(", ") }
+    val usageSummary = remember(usage?.accepted, usage?.rejected) {
+        if (usage != null) {
+            "Принято: ${formatCompactNumber(usage.accepted)} • Отклонено: ${formatCompactNumber(usage.rejected)}"
+        } else {
+            ""
+        }
+    }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -521,7 +530,7 @@ private fun ClientPolicyCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = client.ids.joinToString(", "),
+                    text = idsText,
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
@@ -581,7 +590,7 @@ private fun ClientPolicyCard(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Принято: ${formatCompactNumber(usage.accepted)} • Отклонено: ${formatCompactNumber(usage.rejected)}",
+                    text = usageSummary,
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

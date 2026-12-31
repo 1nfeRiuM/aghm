@@ -31,8 +31,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val uiState by viewModel.state.collectAsStateWithLifecycle()
-            val isDark = isAghmDarkTheme(uiState.uiPrefs.colorMode)
+            val uiPrefs by viewModel.uiPrefs.collectAsStateWithLifecycle()
+            val isDark = isAghmDarkTheme(uiPrefs.colorMode)
 
             LaunchedEffect(isDark) {
                 val controller = WindowInsetsControllerCompat(window, window.decorView)
@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightNavigationBars = !isDark
             }
 
-            AghmTheme(uiPrefs = uiState.uiPrefs) {
+            AghmTheme(uiPrefs = uiPrefs) {
                 MainShell(viewModel = viewModel)
             }
         }

@@ -97,9 +97,17 @@ fun translateQueryReason(reason: String): String = when (reason) {
 fun formatElapsedMs(raw: String): String {
     val ms = raw.toDoubleOrNull() ?: return "$raw мс"
     return when {
-        ms < 10.0 -> String.format(Locale.US, "%.2f мс", ms)
-        ms < 100.0 -> String.format(Locale.US, "%.1f мс", ms)
-        else -> String.format(Locale.US, "%.0f мс", ms)
+        ms < 10.0 -> {
+            val hundredths = kotlin.math.round(ms * 100.0).toInt()
+            val whole = hundredths / 100
+            val frac = hundredths % 100
+            if (frac < 10) "$whole.0$frac мс" else "$whole.$frac мс"
+        }
+        ms < 100.0 -> {
+            val tenths = kotlin.math.round(ms * 10.0).toInt()
+            "${tenths / 10}.${tenths % 10} мс"
+        }
+        else -> "${kotlin.math.round(ms).toInt()} мс"
     }
 }
 
@@ -459,10 +467,25 @@ fun HourlyQueriesChart(
 }
 
 fun formatCompactNumber(value: Long): String = when {
-    value >= 1_000_000_000L -> String.format(Locale.US, "%.2fB", value / 1_000_000_000.0)
-    value >= 1_000_000L -> String.format(Locale.US, "%.2fM", value / 1_000_000.0)
-    value >= 10_000L -> String.format(Locale.US, "%.1fK", value / 1_000.0)
-    value >= 1_000L -> String.format(Locale.US, "%.2fK", value / 1_000.0)
+    value >= 1_000_000_000L -> {
+        val h = (value * 100L / 1_000_000_000L).toInt()
+        val f = h % 100
+        if (f < 10) "${h / 100}.0${f}B" else "${h / 100}.${f}B"
+    }
+    value >= 1_000_000L -> {
+        val h = (value * 100L / 1_000_000L).toInt()
+        val f = h % 100
+        if (f < 10) "${h / 100}.0${f}M" else "${h / 100}.${f}M"
+    }
+    value >= 10_000L -> {
+        val t = (value * 10L / 1_000L).toInt()
+        "${t / 10}.${t % 10}K"
+    }
+    value >= 1_000L -> {
+        val h = (value * 100L / 1_000L).toInt()
+        val f = h % 100
+        if (f < 10) "${h / 100}.0${f}K" else "${h / 100}.${f}K"
+    }
     else -> value.toString()
 }
 

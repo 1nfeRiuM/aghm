@@ -249,6 +249,7 @@ fun QueryLogScreen(
                             itemsIndexed(
                                 items = state.queryLog,
                                 key = { idx, item -> "${item.time}_${item.question.name}_$idx" },
+                                contentType = { _, _ -> "query_log_item" },
                             ) { _, entry ->
                                 QueryLogItemCard(
                                     entry = entry,
@@ -481,12 +482,31 @@ private fun QueryLogItemCard(
     entry: QueryLogEntry,
     onClick: () -> Unit,
 ) {
-    val (badgeText, badgeColor) = when {
-        entry.isBlocked -> "Блок" to Color(0xFFE53935)
-        entry.isRewritten -> "Rewrite" to Color(0xFF7B61FF)
-        entry.isWhitelisted -> "Белый" to Color(0xFF2E9B5F)
-        entry.cached -> "Кэш" to Color(0xFF00897B)
-        else -> entry.question.type.ifBlank { "OK" } to MiuixTheme.colorScheme.primary
+    val primaryColor = MiuixTheme.colorScheme.primary
+    val (badgeText, badgeColor) = remember(entry.reason, entry.cached, entry.question.type, primaryColor) {
+        when {
+            entry.isBlocked -> "Блок" to Color(0xFFE53935)
+            entry.isRewritten -> "Rewrite" to Color(0xFF7B61FF)
+            entry.isWhitelisted -> "Белый" to Color(0xFF2E9B5F)
+            entry.cached -> "Кэш" to Color(0xFF00897B)
+            else -> entry.question.type.ifBlank { "OK" } to primaryColor
+        }
+    }
+    val clientLabel = remember(entry.clientInfo?.name, entry.client, entry.clientProto) {
+        buildString {
+            append(entry.clientInfo?.name?.takeIf { it.isNotBlank() } ?: entry.client)
+            if (entry.clientProto.isNotBlank()) append(" • ${entry.clientProto.uppercase()}")
+        }
+    }
+    val rightMeta = remember(entry.time, entry.elapsedMs, entry.reason, entry.cached, entry.question.type) {
+        val timeStr = formatQueryTime(entry.time)
+        buildString {
+            if (entry.isBlocked || entry.isRewritten || entry.isWhitelisted || entry.cached) {
+                if (entry.question.type.isNotBlank()) append("${entry.question.type} • ")
+            }
+            if (timeStr.isNotBlank()) append("$timeStr • ")
+            append(formatElapsedMs(entry.elapsedMs))
+        }
     }
 
     Card(
@@ -520,10 +540,6 @@ private fun QueryLogItemCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            val clientLabel = buildString {
-                append(entry.clientInfo?.name?.takeIf { it.isNotBlank() } ?: entry.client)
-                if (entry.clientProto.isNotBlank()) append(" • ${entry.clientProto.uppercase()}")
-            }
             Text(
                 text = clientLabel,
                 style = MiuixTheme.textStyles.footnote1,
@@ -532,14 +548,6 @@ private fun QueryLogItemCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            val timeStr = formatQueryTime(entry.time)
-            val rightMeta = buildString {
-                if (entry.isBlocked || entry.isRewritten || entry.isWhitelisted || entry.cached) {
-                    if (entry.question.type.isNotBlank()) append("${entry.question.type} • ")
-                }
-                if (timeStr.isNotBlank()) append("$timeStr • ")
-                append(formatElapsedMs(entry.elapsedMs))
-            }
             Text(
                 text = rightMeta,
                 style = MiuixTheme.textStyles.footnote2,

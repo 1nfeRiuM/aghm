@@ -97,27 +97,24 @@ class AghmPagerState(
 fun MainShell(
     viewModel: AghmViewModel,
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val uiPrefs by viewModel.uiPrefs.collectAsStateWithLifecycle()
     val backStack = rememberNavBackStack<AghmRoute>(AghmRoute.Main)
     val navCornerRadius = rememberNavSystemCornerRadius()
-    val isDark = isAghmDarkTheme(state.uiPrefs.colorMode)
+    val isDark = isAghmDarkTheme(uiPrefs.colorMode)
     val surfaceColor = MiuixTheme.colorScheme.surface
 
-    val pushRoute: (AghmRoute) -> Unit = { route ->
-        if (route !in backStack) {
-            backStack.add(route)
+    val pushRoute: (AghmRoute) -> Unit = remember(backStack) {
+        { route ->
+            if (route !in backStack) {
+                backStack.add(route)
+            }
         }
     }
-    val popRoute: () -> Unit = {
-        if (backStack.size > 1) {
-            backStack.removeLastOrNull()
-        }
-    }
-
-    LaunchedEffect(state.toastMessage) {
-        if (state.toastMessage != null) {
-            delay(2600)
-            viewModel.clearToast()
+    val popRoute: () -> Unit = remember(backStack) {
+        {
+            if (backStack.size > 1) {
+                backStack.removeLastOrNull()
+            }
         }
     }
 
@@ -188,28 +185,48 @@ fun MainShell(
                 }
             }
 
-            AnimatedVisibility(
-                visible = state.toastMessage != null,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
+            ToastOverlay(
+                viewModel = viewModel,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 96.dp, start = 24.dp, end = 24.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.92f))
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        text = state.toastMessage.orEmpty(),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.surface,
-                    )
-                }
-            }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToastOverlay(
+    viewModel: AghmViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+
+    LaunchedEffect(toastMessage) {
+        if (toastMessage != null) {
+            delay(2600)
+            viewModel.clearToast()
+        }
+    }
+
+    AnimatedVisibility(
+        visible = toastMessage != null,
+        enter = fadeIn() + slideInVertically { it / 2 },
+        exit = fadeOut() + slideOutVertically { it / 2 },
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.92f))
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text = toastMessage.orEmpty(),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.surface,
+            )
         }
     }
 }
@@ -223,11 +240,11 @@ private fun MainTabsHost(
     onOpenAccessControl: () -> Unit,
     onOpenThemeSettings: () -> Unit,
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val uiPrefs by viewModel.uiPrefs.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 5 })
     val scope = rememberCoroutineScope()
     val mainPagerState = remember(pagerState, scope) { AghmPagerState(pagerState, scope) }
-    val backdrop = rememberHyperBackdrop(state.uiPrefs)
+    val backdrop = rememberHyperBackdrop(uiPrefs)
     var isSearchOverlayOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(mainPagerState) {
@@ -276,7 +293,7 @@ private fun MainTabsHost(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            if (state.uiPrefs.useGlass) {
+            if (uiPrefs.useGlass) {
                 GlassNavigationBar(
                     items = glassItems,
                     selectedIndex = mainPagerState.selectedPage,
