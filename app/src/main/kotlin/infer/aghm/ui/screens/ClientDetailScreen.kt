@@ -512,9 +512,11 @@ fun ClientDetailScreen(
         var rwTypeIdx by remember { mutableIntStateOf(0) }
         var rwError by remember { mutableStateOf<String?>(null) }
 
-        OverlayBottomSheet(
+        HyperBottomSheet(
             show = showAddRewriteSheet,
             title = "Персональная DNS-перезапись",
+            uiPrefs = state.uiPrefs,
+            backdrop = backdrop,
             onDismissRequest = { showAddRewriteSheet = false },
         ) {
             Column(
@@ -522,16 +524,19 @@ fun ClientDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    OverlayDropdownPreference(
+                    HyperDropdownPreference(
                         title = "Тип записи",
                         items = rwTypes,
                         selectedIndex = rwTypeIdx,
+                        uiPrefs = state.uiPrefs,
+                        backdrop = backdrop,
                         onSelectedIndexChange = { rwTypeIdx = it },
                     )
                 }
                 TextField(
                     state = rwDomainState,
                     label = "Домен (напр. *.example.org)",
+                    useLabelAsPlaceholder = true,
                 )
                 if (rwTypes[rwTypeIdx] != "NXDOMAIN") {
                     TextField(
@@ -541,6 +546,7 @@ fun ClientDetailScreen(
                             "AAAA" -> "IPv6 адрес (напр. 2001:db8::1)"
                             else -> "Целевой домен CNAME"
                         },
+                        useLabelAsPlaceholder = true,
                     )
                 }
                 if (rwError != null) {
@@ -579,31 +585,18 @@ fun ClientDetailScreen(
             }
         }
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showDeleteDialog,
             title = "Удалить клиента?",
             summary = "Клиент «${existing?.name}» и его счётчики квот будут удалены с сервера.",
-            onDismissRequest = { showDeleteDialog = false },
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                TextButton(
-                    text = "Отмена",
-                    onClick = { showDeleteDialog = false },
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    text = "Удалить",
-                    onClick = {
-                        showDeleteDialog = false
-                        existing?.name?.let { viewModel.deleteClient(it, onBack) }
-                    },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+            confirmText = "Удалить",
+            uiPrefs = state.uiPrefs,
+            backdrop = backdrop,
+            onDismiss = { showDeleteDialog = false },
+            onConfirm = {
+                showDeleteDialog = false
+                existing?.name?.let { viewModel.deleteClient(it, onBack) }
+            },
+        )
     }
 }

@@ -1,20 +1,27 @@
 package infer.aghm.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import infer.aghm.state.AghmViewModel
 import infer.aghm.ui.components.HyperActionIconButton
 import infer.aghm.ui.components.HyperBackButton
+import infer.aghm.ui.components.HyperBottomSheet
 import infer.aghm.ui.components.HyperTopAppBar
 import infer.aghm.ui.components.formatCompactNumber
 import infer.aghm.ui.components.rememberHyperBackdrop
@@ -24,9 +31,9 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -124,11 +131,35 @@ fun FilteringScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "filt_tabs") {
-                    TabRow(
-                        tabs = tabs,
-                        selectedTabIndex = selectedTab,
-                        onTabSelected = { selectedTab = it },
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MiuixTheme.colorScheme.surfaceContainer)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        tabs.forEachIndexed { idx, label ->
+                            val active = selectedTab == idx
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (active) MiuixTheme.colorScheme.primary else Color.Transparent)
+                                    .clickable { selectedTab = idx }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MiuixTheme.textStyles.body2,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 when (selectedTab) {
@@ -260,17 +291,19 @@ fun FilteringScreen(
         // Overlays INSIDE Scaffold so they bind to MiuixPopupHost
         val filterNameState = rememberTextFieldState()
         val filterUrlState = rememberTextFieldState()
-        OverlayBottomSheet(
+        HyperBottomSheet(
             show = showAddFilterSheet,
             title = "Добавить список фильтров",
+            uiPrefs = state.uiPrefs,
+            backdrop = backdrop,
             onDismissRequest = { showAddFilterSheet = false },
         ) {
             Column(
                 modifier = Modifier.padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextField(state = filterNameState, label = "Название")
-                TextField(state = filterUrlState, label = "URL списка (https://...)")
+                TextField(state = filterNameState, label = "Название", useLabelAsPlaceholder = true)
+                TextField(state = filterUrlState, label = "URL списка (https://...)", useLabelAsPlaceholder = true)
                 Card(modifier = Modifier.fillMaxWidth()) {
                     SwitchPreference(
                         title = "Белый список (разрешающий)",
@@ -298,17 +331,19 @@ fun FilteringScreen(
 
         val rwDomain = rememberTextFieldState()
         val rwAnswer = rememberTextFieldState()
-        OverlayBottomSheet(
+        HyperBottomSheet(
             show = showAddRewriteSheet,
             title = "Новая DNS-перезапись",
+            uiPrefs = state.uiPrefs,
+            backdrop = backdrop,
             onDismissRequest = { showAddRewriteSheet = false },
         ) {
             Column(
                 modifier = Modifier.padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextField(state = rwDomain, label = "Домен (напр. *.local.lan)")
-                TextField(state = rwAnswer, label = "Ответ (IP или домен)")
+                TextField(state = rwDomain, label = "Домен (напр. *.local.lan)", useLabelAsPlaceholder = true)
+                TextField(state = rwAnswer, label = "Ответ (IP или домен)", useLabelAsPlaceholder = true)
                 TextButton(
                     text = "Добавить",
                     onClick = {

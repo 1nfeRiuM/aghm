@@ -17,7 +17,10 @@ import infer.aghm.data.model.ServerProfile
 import infer.aghm.state.AghmViewModel
 import infer.aghm.ui.components.HyperActionIconButton
 import infer.aghm.ui.components.HyperBackButton
+import infer.aghm.ui.components.HyperBottomSheet
+import infer.aghm.ui.components.HyperDropdownPreference
 import infer.aghm.ui.components.HyperTopAppBar
+import infer.aghm.ui.components.LabeledFieldHeader
 import infer.aghm.ui.components.rememberHyperBackdrop
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
@@ -26,9 +29,8 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.CheckCircleFill
 import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Ok
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -162,10 +164,13 @@ fun ServersScreen(
                                         }
                                     },
                                     endActions = {
-                                        TextButton(
-                                            text = "Изм.",
-                                            onClick = { openEdit(srv) },
-                                        )
+                                        IconButton(onClick = { openEdit(srv) }) {
+                                            Icon(
+                                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Edit),
+                                                contentDescription = "Редактировать",
+                                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            )
+                                        }
                                         IconButton(onClick = { viewModel.deleteServer(srv.id) }) {
                                             Icon(
                                                 painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
@@ -182,10 +187,12 @@ fun ServersScreen(
             }
         }
 
-        // OverlayBottomSheet INSIDE Scaffold so it binds to MiuixPopupHost!
-        OverlayBottomSheet(
+        // GlassBottomSheet / OverlayBottomSheet INSIDE Scaffold so it binds to MiuixPopupHost!
+        HyperBottomSheet(
             show = showEditor,
             title = if (editingId == null) "Новый сервер" else "Редактировать сервер",
+            uiPrefs = state.uiPrefs,
+            backdrop = backdrop,
             onDismissRequest = { showEditor = false },
         ) {
             Column(
@@ -194,10 +201,10 @@ fun ServersScreen(
                     .imePadding(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextField(state = nameState, label = "Название сервера")
-                TextField(state = urlState, label = "URL (https://dns.example.com или http://192.168.1.1:3000)")
-                TextField(state = userState, label = "Логин (опционально)")
-                TextField(state = passState, label = "Пароль (опционально)")
+                TextField(state = nameState, label = "Название сервера", useLabelAsPlaceholder = true)
+                TextField(state = urlState, label = "URL (https://dns.example.com)", useLabelAsPlaceholder = true)
+                TextField(state = userState, label = "Логин (опционально)", useLabelAsPlaceholder = true)
+                TextField(state = passState, label = "Пароль (опционально)", useLabelAsPlaceholder = true)
                 Card(modifier = Modifier.fillMaxWidth()) {
                     SwitchPreference(
                         title = "Доверять самоподписанному TLS",
@@ -345,21 +352,27 @@ fun AccessControlScreen(
                         modifier = Modifier.fillMaxWidth(),
                         insideMargin = PaddingValues(14.dp),
                     ) {
+                        LabeledFieldHeader("Разрешённые клиенты (IP / CIDR / ClientID)")
                         TextField(
                             state = allowedState,
-                            label = "Разрешённые клиенты (IP / CIDR / ClientID)",
+                            label = "Оставьте пустым, чтобы разрешить всех",
+                            useLabelAsPlaceholder = true,
                             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(14.dp))
+                        LabeledFieldHeader("Запрещённые клиенты (IP / CIDR / ClientID)")
                         TextField(
                             state = disallowedState,
-                            label = "Запрещённые клиенты (IP / CIDR / ClientID)",
+                            label = "По одному на строку",
+                            useLabelAsPlaceholder = true,
                             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(14.dp))
+                        LabeledFieldHeader("Запрещённые домены")
                         TextField(
                             state = blockedHostsState,
-                            label = "Запрещённые домены",
+                            label = "version.bind, id.server...",
+                            useLabelAsPlaceholder = true,
                             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
                         )
                     }
@@ -424,10 +437,12 @@ fun ThemeSettingsScreen(
             ) {
                 item(key = "theme_card") {
                     Card(modifier = Modifier.fillMaxWidth()) {
-                        OverlayDropdownPreference(
+                        HyperDropdownPreference(
                             title = "Цветовая схема",
                             items = colorModes,
                             selectedIndex = state.uiPrefs.colorMode.coerceIn(0, colorModes.lastIndex),
+                            uiPrefs = state.uiPrefs,
+                            backdrop = backdrop,
                             onSelectedIndexChange = { idx ->
                                 viewModel.updateUiPreferences { it.copy(colorMode = idx) }
                             },

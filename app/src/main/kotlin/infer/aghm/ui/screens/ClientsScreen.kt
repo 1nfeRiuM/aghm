@@ -99,6 +99,7 @@ fun ClientsScreen(
                 isRefreshing = state.isLoadingClients,
                 onRefresh = { viewModel.refreshClients() },
                 pullToRefreshState = pullState,
+                refreshTexts = RUSSIAN_REFRESH_TEXTS,
                 contentPadding = innerPadding,
             ) {
                 LazyColumn(

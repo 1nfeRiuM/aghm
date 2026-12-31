@@ -140,6 +140,7 @@ fun DashboardScreen(
                     isRefreshing = state.isLoadingDashboard,
                     onRefresh = { viewModel.refreshDashboard() },
                     pullToRefreshState = pullState,
+                    refreshTexts = RUSSIAN_REFRESH_TEXTS,
                     contentPadding = innerPadding,
                 ) {
                     LazyColumn(
@@ -428,9 +429,11 @@ fun DashboardScreen(
         }
 
         // Overlays INSIDE Scaffold so they bind to MiuixPopupHost
-        OverlayBottomSheet(
+        HyperBottomSheet(
             show = showPauseSheet,
             title = "Приостановить защиту",
+            uiPrefs = state.uiPrefs,
+            backdrop = backdrop,
             onDismissRequest = { showPauseSheet = false },
         ) {
             val options = listOf(
@@ -453,31 +456,18 @@ fun DashboardScreen(
             }
         }
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showResetStatsDialog,
             title = "Сбросить статистику?",
             summary = "Все накопленные счётчики DNS-запросов и графики будут очищены.",
-            onDismissRequest = { showResetStatsDialog = false },
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                TextButton(
-                    text = "Отмена",
-                    onClick = { showResetStatsDialog = false },
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    text = "Сбросить",
-                    onClick = {
-                        showResetStatsDialog = false
-                        viewModel.resetStats()
-                    },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+            confirmText = "Сбросить",
+            uiPrefs = state.uiPrefs,
+            backdrop = backdrop,
+            onDismiss = { showResetStatsDialog = false },
+            onConfirm = {
+                showResetStatsDialog = false
+                viewModel.resetStats()
+            },
+        )
     }
 }

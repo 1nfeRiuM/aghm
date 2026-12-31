@@ -29,17 +29,42 @@ import infer.aghm.data.model.UiPreferences
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
+
+val RUSSIAN_REFRESH_TEXTS = listOf(
+    "Потяните для обновления",
+    "Отпустите для обновления",
+    "Обновление...",
+    "Обновлено",
+)
+
+fun formatElapsedMs(raw: String): String {
+    val ms = raw.toDoubleOrNull() ?: return "$raw мс"
+    return when {
+        ms < 10.0 -> String.format(Locale.US, "%.2f мс", ms)
+        ms < 100.0 -> String.format(Locale.US, "%.1f мс", ms)
+        else -> String.format(Locale.US, "%.0f мс", ms)
+    }
+}
 
 @Composable
 fun rememberHyperBackdrop(uiPrefs: UiPreferences): LayerBackdrop? {
@@ -72,7 +97,7 @@ fun HyperTopAppBar(
         }
         GlassTopAppBar(
             title = title,
-            isContentScrolled = isScrolled,
+            isContentScrolled = true,
             expandable = expandable,
             subtitle = subtitle,
             backdrop = backdrop,
@@ -365,4 +390,164 @@ fun formatCompactNumber(value: Long): String = when {
     value >= 1_000_000L -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)
     value >= 10_000L -> String.format(Locale.US, "%.1fK", value / 1_000.0)
     else -> value.toString()
+}
+
+@Composable
+fun LabeledFieldHeader(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        style = MiuixTheme.textStyles.footnote1,
+        fontWeight = FontWeight.Medium,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = modifier.padding(start = 4.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+fun HyperBottomSheet(
+    show: Boolean,
+    title: String,
+    uiPrefs: UiPreferences,
+    backdrop: LayerBackdrop?,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (uiPrefs.useGlass) {
+        GlassBottomSheet(
+            show = show,
+            title = title,
+            backdrop = backdrop,
+            progressiveBlur = uiPrefs.enableBlur,
+            onDismissRequest = onDismissRequest,
+            startAction = {
+                GlassIconButton(
+                    onClick = onDismissRequest,
+                    modifier = Modifier.padding(start = 12.dp),
+                ) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
+                        contentDescription = "Закрыть",
+                        tint = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            },
+            content = { sheetPadding ->
+                Box(modifier = Modifier.padding(sheetPadding)) {
+                    content()
+                }
+            },
+        )
+    } else {
+        OverlayBottomSheet(
+            show = show,
+            title = title,
+            onDismissRequest = onDismissRequest,
+            startAction = {
+                IconButton(onClick = onDismissRequest) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
+                        contentDescription = "Закрыть",
+                        tint = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
+            },
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun HyperConfirmDialog(
+    show: Boolean,
+    title: String,
+    summary: String,
+    confirmText: String,
+    uiPrefs: UiPreferences,
+    backdrop: LayerBackdrop?,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    if (uiPrefs.useGlass) {
+        GlassDialog(
+            show = show,
+            backdrop = backdrop,
+            title = title,
+            summary = summary,
+            onDismissRequest = onDismiss,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GlassDialogButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = "Отмена", style = MiuixTheme.textStyles.button)
+                }
+                GlassDialogButton(
+                    onClick = onConfirm,
+                    role = GlassDialogButtonRole.Primary,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = confirmText, style = MiuixTheme.textStyles.button)
+                }
+            }
+        }
+    } else {
+        OverlayDialog(
+            show = show,
+            title = title,
+            summary = summary,
+            onDismissRequest = onDismiss,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    text = "Отмена",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = confirmText,
+                    onClick = onConfirm,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun HyperDropdownPreference(
+    title: String,
+    items: List<String>,
+    selectedIndex: Int,
+    uiPrefs: UiPreferences,
+    backdrop: LayerBackdrop? = null,
+    onSelectedIndexChange: (Int) -> Unit,
+) {
+    if (uiPrefs.useGlass) {
+        GlassDropdownPreference(
+            title = title,
+            items = items,
+            selectedIndex = selectedIndex,
+            backdrop = backdrop,
+            onSelectedIndexChange = onSelectedIndexChange,
+        )
+    } else {
+        OverlayDropdownPreference(
+            title = title,
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelectedIndexChange = onSelectedIndexChange,
+        )
+    }
 }

@@ -26,8 +26,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import infer.aghm.data.model.QueryLogEntry
 import infer.aghm.state.AghmViewModel
 import infer.aghm.ui.components.HyperActionIconButton
+import infer.aghm.ui.components.HyperBottomSheet
+import infer.aghm.ui.components.HyperConfirmDialog
 import infer.aghm.ui.components.HyperTopAppBar
+import infer.aghm.ui.components.RUSSIAN_REFRESH_TEXTS
 import infer.aghm.ui.components.StatusPill
+import infer.aghm.ui.components.formatElapsedMs
 import infer.aghm.ui.components.rememberHyperBackdrop
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -109,6 +113,7 @@ fun QueryLogScreen(
                 isRefreshing = state.isLoadingQueryLog,
                 onRefresh = { viewModel.refreshQueryLog(reset = true) },
                 pullToRefreshState = pullState,
+                refreshTexts = RUSSIAN_REFRESH_TEXTS,
                 contentPadding = innerPadding,
             ) {
                 LazyColumn(
@@ -245,9 +250,11 @@ fun QueryLogScreen(
 
         // Overlays INSIDE Scaffold so they bind to MiuixPopupHost
         val inspecting = selectedEntry
-        OverlayBottomSheet(
+        HyperBottomSheet(
             show = inspecting != null,
             title = inspecting?.question?.displayName.orEmpty(),
+            uiPrefs = state.uiPrefs,
+            backdrop = backdrop,
             onDismissRequest = { selectedEntry = null },
         ) {
             if (inspecting != null) {
@@ -269,7 +276,7 @@ fun QueryLogScreen(
                         )
                         BasicComponent(
                             title = "Причина",
-                            summary = "${inspecting.reason} • ${inspecting.elapsedMs} мс${if (inspecting.cached) " • Кэш" else ""}",
+                            summary = "${inspecting.reason} • ${formatElapsedMs(inspecting.elapsedMs)}${if (inspecting.cached) " • Кэш" else ""}",
                         )
                         if (inspecting.upstream.isNotBlank()) {
                             BasicComponent(title = "Upstream", summary = inspecting.upstream)
@@ -314,32 +321,19 @@ fun QueryLogScreen(
             }
         }
 
-        OverlayDialog(
+        HyperConfirmDialog(
             show = showClearDialog,
             title = "Очистить журнал запросов?",
             summary = "Вся история DNS-запросов на сервере будет удалена.",
-            onDismissRequest = { showClearDialog = false },
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                TextButton(
-                    text = "Отмена",
-                    onClick = { showClearDialog = false },
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    text = "Очистить",
-                    onClick = {
-                        showClearDialog = false
-                        viewModel.clearQueryLog()
-                    },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+            confirmText = "Очистить",
+            uiPrefs = state.uiPrefs,
+            backdrop = backdrop,
+            onDismiss = { showClearDialog = false },
+            onConfirm = {
+                showClearDialog = false
+                viewModel.clearQueryLog()
+            },
+        )
     }
 }
 
@@ -400,7 +394,7 @@ private fun QueryLogItemCard(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = "${entry.question.type} • ${entry.elapsedMs} мс",
+                text = "${entry.question.type} • ${formatElapsedMs(entry.elapsedMs)}",
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )

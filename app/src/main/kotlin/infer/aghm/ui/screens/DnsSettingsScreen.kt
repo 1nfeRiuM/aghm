@@ -16,7 +16,9 @@ import infer.aghm.data.model.NxDomainRetryConfig
 import infer.aghm.state.AghmViewModel
 import infer.aghm.ui.components.HyperActionIconButton
 import infer.aghm.ui.components.HyperBackButton
+import infer.aghm.ui.components.HyperDropdownPreference
 import infer.aghm.ui.components.HyperTopAppBar
+import infer.aghm.ui.components.LabeledFieldHeader
 import infer.aghm.ui.components.rememberHyperBackdrop
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
@@ -186,16 +188,24 @@ fun DnsSettingsScreen(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            TextField(
-                                state = nxDomainsState,
-                                label = "Домены (до 64, напр. x.com)",
-                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
-                            )
-                            TextField(
-                                state = nxUpstreamsState,
-                                label = "DoH Upstreams (1–2 URL https://...)",
-                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 3),
-                            )
+                            Column {
+                                LabeledFieldHeader("Домены (до 64, напр. x.com)")
+                                TextField(
+                                    state = nxDomainsState,
+                                    label = "x.com",
+                                    useLabelAsPlaceholder = true,
+                                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
+                                )
+                            }
+                            Column {
+                                LabeledFieldHeader("DoH Upstreams (1–2 URL https://...)")
+                                TextField(
+                                    state = nxUpstreamsState,
+                                    label = "https://unfiltered.adguard-dns.com/dns-query",
+                                    useLabelAsPlaceholder = true,
+                                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 3),
+                                )
+                            }
                         }
                     }
                 }
@@ -203,31 +213,45 @@ fun DnsSettingsScreen(
                 item(key = "up_title") { SmallTitle(text = "Upstream DNS-серверы") }
                 item(key = "up_card") {
                     Card(modifier = Modifier.fillMaxWidth()) {
-                        OverlayDropdownPreference(
+                        HyperDropdownPreference(
                             title = "Режим опроса",
                             items = upstreamModeLabels,
                             selectedIndex = upstreamModeIdx,
+                            uiPrefs = state.uiPrefs,
+                            backdrop = backdrop,
                             onSelectedIndexChange = { upstreamModeIdx = it },
                         )
                         Column(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            TextField(
-                                state = upstreamsState,
-                                label = "Upstream DNS",
-                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
-                            )
-                            TextField(
-                                state = bootstrapState,
-                                label = "Bootstrap DNS",
-                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 4),
-                            )
-                            TextField(
-                                state = fallbackState,
-                                label = "Резервные DNS (Fallback)",
-                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 4),
-                            )
+                            Column {
+                                LabeledFieldHeader("Upstream DNS")
+                                TextField(
+                                    state = upstreamsState,
+                                    label = "https://dns.quad9.net/dns-query",
+                                    useLabelAsPlaceholder = true,
+                                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
+                                )
+                            }
+                            Column {
+                                LabeledFieldHeader("Bootstrap DNS")
+                                TextField(
+                                    state = bootstrapState,
+                                    label = "9.9.9.10",
+                                    useLabelAsPlaceholder = true,
+                                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 4),
+                                )
+                            }
+                            Column {
+                                LabeledFieldHeader("Резервные DNS (Fallback)")
+                                TextField(
+                                    state = fallbackState,
+                                    label = "1.1.1.1",
+                                    useLabelAsPlaceholder = true,
+                                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 4),
+                                )
+                            }
                         }
                     }
                 }
@@ -235,10 +259,12 @@ fun DnsSettingsScreen(
                 item(key = "sec_title") { SmallTitle(text = "Безопасность и кэш") }
                 item(key = "sec_card") {
                     Card(modifier = Modifier.fillMaxWidth()) {
-                        OverlayDropdownPreference(
+                        HyperDropdownPreference(
                             title = "Режим блокировки",
                             items = blockingModeLabels,
                             selectedIndex = blockingModeIdx,
+                            uiPrefs = state.uiPrefs,
+                            backdrop = backdrop,
                             onSelectedIndexChange = { blockingModeIdx = it },
                         )
                         SwitchPreference(
@@ -265,16 +291,22 @@ fun DnsSettingsScreen(
                             modifier = Modifier.padding(14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            TextField(
-                                state = rateLimitState,
-                                label = "Глобальный лимит QPS",
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextField(
-                                state = cacheSizeState,
-                                label = "Размер кэша (байт)",
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                LabeledFieldHeader("Лимит QPS")
+                                TextField(
+                                    state = rateLimitState,
+                                    label = "20",
+                                    useLabelAsPlaceholder = true,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                LabeledFieldHeader("Кэш (байт)")
+                                TextField(
+                                    state = cacheSizeState,
+                                    label = "4194304",
+                                    useLabelAsPlaceholder = true,
+                                )
+                            }
                         }
                         ArrowPreference(
                             title = "Очистить DNS-кэш",
