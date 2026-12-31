@@ -2,6 +2,7 @@ package infer.aghm.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -12,6 +13,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import infer.aghm.state.AghmViewModel
+import infer.aghm.ui.components.HyperActionIconButton
 import infer.aghm.ui.components.HyperBackButton
 import infer.aghm.ui.components.HyperTopAppBar
 import infer.aghm.ui.components.formatCompactNumber
@@ -25,7 +27,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -36,6 +37,7 @@ fun FilteringScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = MiuixScrollBehavior()
+    val lazyListState = rememberLazyListState()
     val backdrop = rememberHyperBackdrop(state.uiPrefs)
 
     LaunchedEffect(Unit) {
@@ -67,41 +69,33 @@ fun FilteringScreen(
                 uiPrefs = state.uiPrefs,
                 scrollBehavior = scrollBehavior,
                 backdrop = backdrop,
+                lazyListState = lazyListState,
                 expandable = false,
-                navigationIcon = { HyperBackButton(onBack) },
+                navigationIcon = { HyperBackButton(state.uiPrefs, onBack) },
                 actions = {
                     if (selectedTab == 0) {
-                        IconButton(onClick = { viewModel.refreshAllFilterLists() }) {
-                            Icon(
-                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
-                                contentDescription = "Обновить списки",
-                                tint = MiuixTheme.colorScheme.onBackground,
-                            )
-                        }
-                        IconButton(
+                        HyperActionIconButton(
+                            uiPrefs = state.uiPrefs,
+                            symbol = MiuixIcons.Symbol.Refresh,
+                            contentDescription = "Обновить списки",
+                            onClick = { viewModel.refreshAllFilterLists() },
+                        )
+                        HyperActionIconButton(
+                            uiPrefs = state.uiPrefs,
+                            symbol = MiuixIcons.Symbol.Add,
+                            contentDescription = "Добавить фильтр",
                             onClick = {
                                 addFilterIsWhitelist = false
                                 showAddFilterSheet = true
                             },
-                            modifier = Modifier.padding(end = 8.dp),
-                        ) {
-                            Icon(
-                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
-                                contentDescription = "Добавить фильтр",
-                                tint = MiuixTheme.colorScheme.primary,
-                            )
-                        }
+                        )
                     } else if (selectedTab == 1) {
-                        IconButton(
+                        HyperActionIconButton(
+                            uiPrefs = state.uiPrefs,
+                            symbol = MiuixIcons.Symbol.Add,
+                            contentDescription = "Добавить перезапись",
                             onClick = { showAddRewriteSheet = true },
-                            modifier = Modifier.padding(end = 8.dp),
-                        ) {
-                            Icon(
-                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
-                                contentDescription = "Добавить перезапись",
-                                tint = MiuixTheme.colorScheme.primary,
-                            )
-                        }
+                        )
                     }
                 },
             )
@@ -113,6 +107,7 @@ fun FilteringScreen(
                 .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
         ) {
             LazyColumn(
+                state = lazyListState,
                 overscrollEffect = null,
                 modifier = Modifier
                     .scrollEndHaptic()
@@ -122,7 +117,7 @@ fun FilteringScreen(
                     .imePadding(),
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 32.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 44.dp,
                     start = 12.dp,
                     end = 12.dp,
                 ),
@@ -142,7 +137,7 @@ fun FilteringScreen(
                             SmallTitle(text = "Чёрные списки (${filtering?.filters?.size ?: 0})")
                         }
                         item(key = "blocklists_card") {
-                            Card {
+                            Card(modifier = Modifier.fillMaxWidth()) {
                                 val lists = filtering?.filters.orEmpty()
                                 if (lists.isEmpty()) {
                                     BasicComponent(title = "Списки блокировок не добавлены")
@@ -172,7 +167,7 @@ fun FilteringScreen(
                             SmallTitle(text = "Белые списки (${filtering?.whitelistFilters?.size ?: 0})")
                         }
                         item(key = "whitelists_card") {
-                            Card {
+                            Card(modifier = Modifier.fillMaxWidth()) {
                                 val lists = filtering?.whitelistFilters.orEmpty()
                                 if (lists.isEmpty()) {
                                     BasicComponent(title = "Белые списки не добавлены")
@@ -204,7 +199,7 @@ fun FilteringScreen(
                             SmallTitle(text = "Глобальные DNS-перезаписи (${state.rewrites.size})")
                         }
                         item(key = "rw_card") {
-                            Card {
+                            Card(modifier = Modifier.fillMaxWidth()) {
                                 if (state.rewrites.isEmpty()) {
                                     BasicComponent(
                                         title = "Нет глобальных перезаписей",
@@ -236,7 +231,10 @@ fun FilteringScreen(
                     2 -> {
                         item(key = "rules_title") { SmallTitle(text = "Пользовательские правила фильтрации") }
                         item(key = "rules_card") {
-                            Card(insideMargin = PaddingValues(14.dp)) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(14.dp),
+                            ) {
                                 TextField(
                                     state = userRulesState,
                                     label = "Правила AdGuard (||example.org^, @@||ok.org^)",
@@ -258,76 +256,75 @@ fun FilteringScreen(
                 }
             }
         }
-    }
 
-    // Add Filter Sheet
-    val filterNameState = rememberTextFieldState()
-    val filterUrlState = rememberTextFieldState()
-    OverlayBottomSheet(
-        show = showAddFilterSheet,
-        title = "Добавить список фильтров",
-        onDismissRequest = { showAddFilterSheet = false },
-    ) {
-        Column(
-            modifier = Modifier.padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        // Overlays INSIDE Scaffold so they bind to MiuixPopupHost
+        val filterNameState = rememberTextFieldState()
+        val filterUrlState = rememberTextFieldState()
+        OverlayBottomSheet(
+            show = showAddFilterSheet,
+            title = "Добавить список фильтров",
+            onDismissRequest = { showAddFilterSheet = false },
         ) {
-            TextField(state = filterNameState, label = "Название")
-            TextField(state = filterUrlState, label = "URL списка (https://...)")
-            Card {
-                SwitchPreference(
-                    title = "Белый список (разрешающий)",
-                    checked = addFilterIsWhitelist,
-                    onCheckedChange = { addFilterIsWhitelist = it },
+            Column(
+                modifier = Modifier.padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextField(state = filterNameState, label = "Название")
+                TextField(state = filterUrlState, label = "URL списка (https://...)")
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    SwitchPreference(
+                        title = "Белый список (разрешающий)",
+                        checked = addFilterIsWhitelist,
+                        onCheckedChange = { addFilterIsWhitelist = it },
+                    )
+                }
+                TextButton(
+                    text = "Добавить",
+                    onClick = {
+                        val name = filterNameState.text.toString().trim()
+                        val url = filterUrlState.text.toString().trim()
+                        if (name.isNotBlank() && url.isNotBlank()) {
+                            viewModel.addFilter(name, url, addFilterIsWhitelist)
+                            filterNameState.setTextAndPlaceCursorAtEnd("")
+                            filterUrlState.setTextAndPlaceCursorAtEnd("")
+                            showAddFilterSheet = false
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            TextButton(
-                text = "Добавить",
-                onClick = {
-                    val name = filterNameState.text.toString().trim()
-                    val url = filterUrlState.text.toString().trim()
-                    if (name.isNotBlank() && url.isNotBlank()) {
-                        viewModel.addFilter(name, url, addFilterIsWhitelist)
-                        filterNameState.setTextAndPlaceCursorAtEnd("")
-                        filterUrlState.setTextAndPlaceCursorAtEnd("")
-                        showAddFilterSheet = false
-                    }
-                },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
-    }
 
-    // Add Global Rewrite Sheet
-    val rwDomain = rememberTextFieldState()
-    val rwAnswer = rememberTextFieldState()
-    OverlayBottomSheet(
-        show = showAddRewriteSheet,
-        title = "Новая DNS-перезапись",
-        onDismissRequest = { showAddRewriteSheet = false },
-    ) {
-        Column(
-            modifier = Modifier.padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        val rwDomain = rememberTextFieldState()
+        val rwAnswer = rememberTextFieldState()
+        OverlayBottomSheet(
+            show = showAddRewriteSheet,
+            title = "Новая DNS-перезапись",
+            onDismissRequest = { showAddRewriteSheet = false },
         ) {
-            TextField(state = rwDomain, label = "Домен (напр. *.local.lan)")
-            TextField(state = rwAnswer, label = "Ответ (IP или домен)")
-            TextButton(
-                text = "Добавить",
-                onClick = {
-                    val d = rwDomain.text.toString().trim()
-                    val a = rwAnswer.text.toString().trim()
-                    if (d.isNotBlank() && a.isNotBlank()) {
-                        viewModel.addGlobalRewrite(d, a)
-                        rwDomain.setTextAndPlaceCursorAtEnd("")
-                        rwAnswer.setTextAndPlaceCursorAtEnd("")
-                        showAddRewriteSheet = false
-                    }
-                },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column(
+                modifier = Modifier.padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextField(state = rwDomain, label = "Домен (напр. *.local.lan)")
+                TextField(state = rwAnswer, label = "Ответ (IP или домен)")
+                TextButton(
+                    text = "Добавить",
+                    onClick = {
+                        val d = rwDomain.text.toString().trim()
+                        val a = rwAnswer.text.toString().trim()
+                        if (d.isNotBlank() && a.isNotBlank()) {
+                            viewModel.addGlobalRewrite(d, a)
+                            rwDomain.setTextAndPlaceCursorAtEnd("")
+                            rwAnswer.setTextAndPlaceCursorAtEnd("")
+                            showAddRewriteSheet = false
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }

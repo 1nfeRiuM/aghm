@@ -2,6 +2,7 @@ package infer.aghm.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.*
@@ -13,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import infer.aghm.data.model.DnsConfigPatch
 import infer.aghm.data.model.NxDomainRetryConfig
 import infer.aghm.state.AghmViewModel
+import infer.aghm.ui.components.HyperActionIconButton
 import infer.aghm.ui.components.HyperBackButton
 import infer.aghm.ui.components.HyperTopAppBar
 import infer.aghm.ui.components.rememberHyperBackdrop
@@ -24,7 +26,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -37,6 +38,7 @@ fun DnsSettingsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val scrollBehavior = MiuixScrollBehavior()
+    val lazyListState = rememberLazyListState()
     val backdrop = rememberHyperBackdrop(state.uiPrefs)
 
     LaunchedEffect(Unit) {
@@ -62,7 +64,6 @@ fun DnsSettingsScreen(
     var cacheEnabled by remember(info) { mutableStateOf(info?.cacheEnabled ?: true) }
     var cacheOptimistic by remember(info) { mutableStateOf(info?.cacheOptimistic ?: false) }
 
-    // Fork feature: Bounded Opt-In NXDOMAIN Retry
     var nxRetryEnabled by remember(info) { mutableStateOf(info?.nxdomainRetry?.enabled ?: false) }
     val nxDomainsState = rememberTextFieldState(initialText = info?.nxdomainRetry?.domains?.joinToString("\n").orEmpty())
     val nxUpstreamsState = rememberTextFieldState(initialText = info?.nxdomainRetry?.upstreams?.joinToString("\n").orEmpty())
@@ -121,19 +122,16 @@ fun DnsSettingsScreen(
                 uiPrefs = state.uiPrefs,
                 scrollBehavior = scrollBehavior,
                 backdrop = backdrop,
+                lazyListState = lazyListState,
                 expandable = false,
-                navigationIcon = { HyperBackButton(onBack) },
+                navigationIcon = { HyperBackButton(state.uiPrefs, onBack) },
                 actions = {
-                    IconButton(
+                    HyperActionIconButton(
+                        uiPrefs = state.uiPrefs,
+                        symbol = MiuixIcons.Symbol.Ok,
+                        contentDescription = "Сохранить",
                         onClick = { if (!isSaving) save() },
-                        modifier = Modifier.padding(end = 8.dp),
-                    ) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
-                            contentDescription = "Сохранить",
-                            tint = MiuixTheme.colorScheme.primary,
-                        )
-                    }
+                    )
                 },
             )
         },
@@ -144,6 +142,7 @@ fun DnsSettingsScreen(
                 .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
         ) {
             LazyColumn(
+                state = lazyListState,
                 overscrollEffect = null,
                 modifier = Modifier
                     .scrollEndHaptic()
@@ -153,7 +152,7 @@ fun DnsSettingsScreen(
                     .imePadding(),
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 32.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 44.dp,
                     start = 12.dp,
                     end = 12.dp,
                 ),
@@ -161,7 +160,10 @@ fun DnsSettingsScreen(
             ) {
                 if (errorText != null || state.dnsError != null) {
                     item(key = "dns_err") {
-                        Card(insideMargin = PaddingValues(14.dp)) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(14.dp),
+                        ) {
                             Text(
                                 text = errorText ?: state.dnsError.orEmpty(),
                                 style = MiuixTheme.textStyles.body2,
@@ -171,10 +173,9 @@ fun DnsSettingsScreen(
                     }
                 }
 
-                // Fork Feature: NXDOMAIN Retry
                 item(key = "nx_title") { SmallTitle(text = "NXDOMAIN Retry (форк 1nfeRiuM)") }
                 item(key = "nx_card") {
-                    Card {
+                    Card(modifier = Modifier.fillMaxWidth()) {
                         SwitchPreference(
                             title = "Повтор при NXDOMAIN",
                             summary = "Повторно запрашивать выбранные домены через чистые DoH-серверы при получении NXDOMAIN",
@@ -187,22 +188,21 @@ fun DnsSettingsScreen(
                         ) {
                             TextField(
                                 state = nxDomainsState,
-                                label = "Домены (до 64, напр. x.com — включает поддомены)",
+                                label = "Домены (до 64, напр. x.com)",
                                 lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
                             )
                             TextField(
                                 state = nxUpstreamsState,
-                                label = "DoH Upstreams (1–2 URL https://.../dns-query)",
+                                label = "DoH Upstreams (1–2 URL https://...)",
                                 lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 3),
                             )
                         }
                     }
                 }
 
-                // Upstreams
                 item(key = "up_title") { SmallTitle(text = "Upstream DNS-серверы") }
                 item(key = "up_card") {
-                    Card {
+                    Card(modifier = Modifier.fillMaxWidth()) {
                         OverlayDropdownPreference(
                             title = "Режим опроса",
                             items = upstreamModeLabels,
@@ -232,10 +232,9 @@ fun DnsSettingsScreen(
                     }
                 }
 
-                // Blocking & Security
                 item(key = "sec_title") { SmallTitle(text = "Безопасность и кэш") }
                 item(key = "sec_card") {
-                    Card {
+                    Card(modifier = Modifier.fillMaxWidth()) {
                         OverlayDropdownPreference(
                             title = "Режим блокировки",
                             items = blockingModeLabels,

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.computedStateOf
@@ -17,19 +18,25 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import infer.aghm.data.model.UiPreferences
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
@@ -46,6 +53,7 @@ fun HyperTopAppBar(
     uiPrefs: UiPreferences,
     scrollBehavior: ScrollBehavior,
     backdrop: LayerBackdrop? = null,
+    lazyListState: LazyListState? = null,
     subtitle: String = "",
     expandable: Boolean = true,
     navigationIcon: @Composable () -> Unit = {},
@@ -55,9 +63,11 @@ fun HyperTopAppBar(
     if (uiPrefs.useGlass) {
         val surfaceColor = MiuixTheme.colorScheme.surface
         val bandBrush = remember(surfaceColor) { GlassTopAppBarDefaults.bandBrush(surfaceColor) }
-        val isScrolled by remember(scrollBehavior) {
+        val isScrolled by remember(scrollBehavior, lazyListState) {
             computedStateOf {
-                scrollBehavior.state.contentOffset < -1f || scrollBehavior.state.overscrollOffset < -1f
+                (lazyListState?.canScrollBackward == true) ||
+                    scrollBehavior.state.contentOffset < -1f ||
+                    scrollBehavior.state.overscrollOffset < -1f
             }
         }
         GlassTopAppBar(
@@ -88,16 +98,76 @@ fun HyperTopAppBar(
 }
 
 @Composable
-fun HyperBackButton(onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.padding(start = 12.dp),
-    ) {
-        Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
-            contentDescription = "Назад",
-            tint = MiuixTheme.colorScheme.onBackground,
-        )
+fun HyperBackButton(
+    uiPrefs: UiPreferences,
+    onClick: () -> Unit,
+) {
+    val layoutDirection = LocalLayoutDirection.current
+    if (uiPrefs.useGlass) {
+        GlassIconButton(onClick = onClick) {
+            Icon(
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward),
+                contentDescription = "Назад",
+                tint = MiuixTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .size(28.dp)
+                    .graphicsLayer {
+                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                    },
+            )
+        }
+    } else {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.padding(start = 12.dp),
+        ) {
+            Icon(
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
+                contentDescription = "Назад",
+                tint = MiuixTheme.colorScheme.onBackground,
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer {
+                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+fun HyperActionIconButton(
+    uiPrefs: UiPreferences,
+    symbol: VariableSymbol,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = if (uiPrefs.useGlass) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onBackground,
+) {
+    if (uiPrefs.useGlass) {
+        GlassIconButton(
+            onClick = onClick,
+            modifier = modifier,
+        ) {
+            Icon(
+                painter = rememberSymbolPainter(symbol),
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    } else {
+        IconButton(
+            onClick = onClick,
+            modifier = modifier,
+        ) {
+            Icon(
+                painter = rememberSymbolPainter(symbol),
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(24.dp),
+            )
+        }
     }
 }
 

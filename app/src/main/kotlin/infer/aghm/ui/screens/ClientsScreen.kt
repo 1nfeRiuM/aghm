@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +40,7 @@ fun ClientsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = MiuixScrollBehavior()
+    val lazyListState = rememberLazyListState()
     val backdrop = rememberHyperBackdrop(state.uiPrefs)
     val pullState = rememberPullToRefreshState(refreshThreshold = 0.25f)
 
@@ -50,22 +52,21 @@ fun ClientsScreen(
                 uiPrefs = state.uiPrefs,
                 scrollBehavior = scrollBehavior,
                 backdrop = backdrop,
+                lazyListState = lazyListState,
                 actions = {
-                    IconButton(
-                        onClick = { viewModel.refreshClients() },
-                        modifier = Modifier.padding(end = 8.dp),
-                    ) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                    if (state.activeServer != null) {
+                        HyperActionIconButton(
+                            uiPrefs = state.uiPrefs,
+                            symbol = MiuixIcons.Symbol.Refresh,
                             contentDescription = "Обновить",
-                            tint = MiuixTheme.colorScheme.onBackground,
+                            onClick = { viewModel.refreshClients() },
                         )
                     }
                 },
             )
         },
         floatingActionButton = {
-            Box(modifier = Modifier.padding(bottom = outerBottomPadding)) {
+            Box(modifier = Modifier.padding(bottom = outerBottomPadding + 16.dp)) {
                 if (state.uiPrefs.useGlass) {
                     GlassFloatingActionButton(
                         onClick = { onOpenClientDetail(null) },
@@ -74,7 +75,7 @@ fun ClientsScreen(
                         Icon(
                             painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
                             contentDescription = "Добавить клиента",
-                            tint = MiuixTheme.colorScheme.onSurface,
+                            tint = MiuixTheme.colorScheme.onPrimary,
                         )
                     }
                 } else {
@@ -101,6 +102,7 @@ fun ClientsScreen(
                 contentPadding = innerPadding,
             ) {
                 LazyColumn(
+                    state = lazyListState,
                     overscrollEffect = null,
                     modifier = Modifier
                         .scrollEndHaptic()
@@ -109,7 +111,7 @@ fun ClientsScreen(
                         .fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = innerPadding.calculateTopPadding() + 8.dp,
-                        bottom = outerBottomPadding + 88.dp,
+                        bottom = outerBottomPadding + 96.dp,
                         start = 12.dp,
                         end = 12.dp,
                     ),
@@ -121,7 +123,10 @@ fun ClientsScreen(
 
                     if (state.clients.isEmpty() && !state.isLoadingClients) {
                         item(key = "empty_clients") {
-                            Card(insideMargin = PaddingValues(18.dp)) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(18.dp),
+                            ) {
                                 Text(
                                     text = state.clientsError ?: "Нет постоянных клиентов. Нажмите +, чтобы создать клиента с ClientID и политикой шифрованного DNS.",
                                     style = MiuixTheme.textStyles.body2,
@@ -154,7 +159,7 @@ fun ClientsScreen(
                             SmallTitle(text = "Обнаруженные устройства (${state.autoClients.size})")
                         }
                         item(key = "auto_card") {
-                            Card {
+                            Card(modifier = Modifier.fillMaxWidth()) {
                                 state.autoClients.take(20).forEach { auto ->
                                     BasicComponent(
                                         title = auto.name.ifBlank { auto.ip },

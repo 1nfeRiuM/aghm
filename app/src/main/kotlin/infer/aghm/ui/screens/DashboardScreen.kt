@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -13,6 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,6 +44,7 @@ fun DashboardScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = MiuixScrollBehavior()
+    val lazyListState = rememberLazyListState()
     val backdrop = rememberHyperBackdrop(state.uiPrefs)
     val pullState = rememberPullToRefreshState(refreshThreshold = 0.25f)
 
@@ -61,22 +64,20 @@ fun DashboardScreen(
                 uiPrefs = state.uiPrefs,
                 scrollBehavior = scrollBehavior,
                 backdrop = backdrop,
+                lazyListState = lazyListState,
                 actions = {
-                    IconButton(onClick = onOpenServers) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.NetworkControl),
-                            contentDescription = "Серверы",
-                            tint = MiuixTheme.colorScheme.onBackground,
-                        )
-                    }
-                    IconButton(
-                        onClick = { viewModel.refreshAll() },
-                        modifier = Modifier.padding(end = 8.dp),
-                    ) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                    HyperActionIconButton(
+                        uiPrefs = state.uiPrefs,
+                        symbol = MiuixIcons.Symbol.NetworkControl,
+                        contentDescription = "Серверы",
+                        onClick = onOpenServers,
+                    )
+                    if (activeServer != null) {
+                        HyperActionIconButton(
+                            uiPrefs = state.uiPrefs,
+                            symbol = MiuixIcons.Symbol.Refresh,
                             contentDescription = "Обновить",
-                            tint = MiuixTheme.colorScheme.onBackground,
+                            onClick = { viewModel.refreshAll() },
                         )
                     }
                 },
@@ -93,29 +94,40 @@ fun DashboardScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                        .padding(24.dp),
+                        .padding(horizontal = 24.dp)
+                        .padding(bottom = outerBottomPadding + 24.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.ShieldFill),
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.size(64.dp),
-                    )
-                    Spacer(Modifier.height(16.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(CircleShape)
+                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.ShieldFill),
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier.size(44.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(20.dp))
                     Text(
                         text = "Подключите AdGuard Home",
                         style = MiuixTheme.textStyles.title2,
                         fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Добавьте сервер 1nfeRiuM/AdGuardHome для управления политиками шифрованного DNS, лимитами QPS, квотами и перезаписями.",
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        textAlign = TextAlign.Center,
                     )
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(24.dp))
                     TextButton(
                         text = "Добавить сервер",
                         onClick = onOpenServers,
@@ -131,6 +143,7 @@ fun DashboardScreen(
                     contentPadding = innerPadding,
                 ) {
                     LazyColumn(
+                        state = lazyListState,
                         overscrollEffect = null,
                         modifier = Modifier
                             .scrollEndHaptic()
@@ -139,17 +152,19 @@ fun DashboardScreen(
                             .fillMaxSize(),
                         contentPadding = PaddingValues(
                             top = innerPadding.calculateTopPadding() + 8.dp,
-                            bottom = outerBottomPadding + 24.dp,
+                            bottom = outerBottomPadding + 40.dp,
                             start = 12.dp,
                             end = 12.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Update available banner
                         val upd = state.updateState
                         if (upd is UpdateUiState.Available) {
                             item(key = "update_banner") {
-                                Card(insideMargin = PaddingValues(14.dp)) {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    insideMargin = PaddingValues(14.dp),
+                                ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -184,10 +199,12 @@ fun DashboardScreen(
                             }
                         }
 
-                        // Error banner
                         if (state.dashboardError != null) {
                             item(key = "dash_error") {
-                                Card(insideMargin = PaddingValues(14.dp)) {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    insideMargin = PaddingValues(14.dp),
+                                ) {
                                     Text(
                                         text = "Ошибка подключения",
                                         style = MiuixTheme.textStyles.headline2,
@@ -204,7 +221,6 @@ fun DashboardScreen(
                             }
                         }
 
-                        // Protection Hero Card
                         item(key = "protection_hero") {
                             val enabled = status?.protectionEnabled ?: false
                             val accent by animateColorAsState(
@@ -212,7 +228,10 @@ fun DashboardScreen(
                                 animationSpec = spring(stiffness = 300f),
                                 label = "protectionAccent",
                             )
-                            Card(insideMargin = PaddingValues(16.dp)) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(16.dp),
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -267,7 +286,6 @@ fun DashboardScreen(
                             }
                         }
 
-                        // 2x2 Metrics Grid
                         if (stats != null) {
                             item(key = "metrics_row_1") {
                                 Row(
@@ -313,13 +331,13 @@ fun DashboardScreen(
                                 }
                             }
 
-                            // Hourly Chart
                             if (stats.dnsQueries.isNotEmpty()) {
-                                item(key = "chart_title") {
-                                    SmallTitle(text = "Активность DNS")
-                                }
+                                item(key = "chart_title") { SmallTitle(text = "Активность DNS") }
                                 item(key = "chart_card") {
-                                    Card(insideMargin = PaddingValues(16.dp)) {
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        insideMargin = PaddingValues(16.dp),
+                                    ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -344,11 +362,10 @@ fun DashboardScreen(
                                 }
                             }
 
-                            // Top Blocked Domains
                             if (stats.topBlockedDomains.isNotEmpty()) {
                                 item(key = "top_blocked_title") { SmallTitle(text = "Топ заблокированных доменов") }
                                 item(key = "top_blocked_card") {
-                                    Card {
+                                    Card(modifier = Modifier.fillMaxWidth()) {
                                         stats.topBlockedDomains.take(6).forEach { map ->
                                             val entry = map.entries.firstOrNull() ?: return@forEach
                                             BasicComponent(
@@ -367,11 +384,10 @@ fun DashboardScreen(
                                 }
                             }
 
-                            // Top Queried Domains
                             if (stats.topQueriedDomains.isNotEmpty()) {
                                 item(key = "top_queried_title") { SmallTitle(text = "Топ запрашиваемых доменов") }
                                 item(key = "top_queried_card") {
-                                    Card {
+                                    Card(modifier = Modifier.fillMaxWidth()) {
                                         stats.topQueriedDomains.take(6).forEach { map ->
                                             val entry = map.entries.firstOrNull() ?: return@forEach
                                             BasicComponent(
@@ -390,10 +406,9 @@ fun DashboardScreen(
                                 }
                             }
 
-                            // Quick actions
                             item(key = "quick_actions_title") { SmallTitle(text = "Быстрые действия") }
                             item(key = "quick_actions_card") {
-                                Card {
+                                Card(modifier = Modifier.fillMaxWidth()) {
                                     ArrowPreference(
                                         title = "Клиенты и политики DNS",
                                         summary = "QPS-лимиты, квоты, персональные перезаписи",
@@ -411,59 +426,58 @@ fun DashboardScreen(
                 }
             }
         }
-    }
 
-    // Pause protection duration BottomSheet
-    OverlayBottomSheet(
-        show = showPauseSheet,
-        title = "Приостановить защиту",
-        onDismissRequest = { showPauseSheet = false },
-    ) {
-        val options = listOf(
-            "На 1 минуту" to 60_000L,
-            "На 5 минут" to 5 * 60_000L,
-            "На 15 минут" to 15 * 60_000L,
-            "На 1 час" to 60 * 60_000L,
-            "До включения вручную" to 0L,
-        )
-        Card(modifier = Modifier.padding(bottom = 16.dp)) {
-            options.forEach { (label, ms) ->
-                ArrowPreference(
-                    title = label,
-                    onClick = {
-                        showPauseSheet = false
-                        viewModel.setProtection(enabled = false, durationMs = if (ms > 0L) ms else null)
-                    },
-                )
+        // Overlays INSIDE Scaffold so they bind to MiuixPopupHost
+        OverlayBottomSheet(
+            show = showPauseSheet,
+            title = "Приостановить защиту",
+            onDismissRequest = { showPauseSheet = false },
+        ) {
+            val options = listOf(
+                "На 1 минуту" to 60_000L,
+                "На 5 минут" to 5 * 60_000L,
+                "На 15 минут" to 15 * 60_000L,
+                "На 1 час" to 60 * 60_000L,
+                "До включения вручную" to 0L,
+            )
+            Card(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+                options.forEach { (label, ms) ->
+                    ArrowPreference(
+                        title = label,
+                        onClick = {
+                            showPauseSheet = false
+                            viewModel.setProtection(enabled = false, durationMs = if (ms > 0L) ms else null)
+                        },
+                    )
+                }
             }
         }
-    }
 
-    // Reset stats confirmation dialog
-    OverlayDialog(
-        show = showResetStatsDialog,
-        title = "Сбросить статистику?",
-        summary = "Все накопленные счётчики DNS-запросов и графики будут очищены.",
-        onDismissRequest = { showResetStatsDialog = false },
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        OverlayDialog(
+            show = showResetStatsDialog,
+            title = "Сбросить статистику?",
+            summary = "Все накопленные счётчики DNS-запросов и графики будут очищены.",
+            onDismissRequest = { showResetStatsDialog = false },
         ) {
-            TextButton(
-                text = "Отмена",
-                onClick = { showResetStatsDialog = false },
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = "Сбросить",
-                onClick = {
-                    showResetStatsDialog = false
-                    viewModel.resetStats()
-                },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                modifier = Modifier.weight(1f),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    text = "Отмена",
+                    onClick = { showResetStatsDialog = false },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "Сбросить",
+                    onClick = {
+                        showResetStatsDialog = false
+                        viewModel.resetStats()
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

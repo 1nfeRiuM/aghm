@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -26,7 +27,8 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.*
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -50,6 +52,7 @@ fun ClientDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollBehavior = MiuixScrollBehavior()
+    val lazyListState = rememberLazyListState()
     val backdrop = rememberHyperBackdrop(state.uiPrefs)
 
     val existing = remember(clientName, state.clients) {
@@ -68,7 +71,6 @@ fun ClientDetailScreen(
     var ignoreQuerylog by remember(existing) { mutableStateOf(existing?.ignoreQuerylog ?: false) }
     var ignoreStatistics by remember(existing) { mutableStateOf(existing?.ignoreStatistics ?: false) }
 
-    // Fork Per-Client Encrypted DNS Policy state
     val initialPolicy = existing?.dnsPolicy
     var policyEnabled by remember(existing) { mutableStateOf(initialPolicy != null && initialPolicy.isActive) }
     var policyDisabled by remember(existing) { mutableStateOf(initialPolicy?.disabled ?: false) }
@@ -135,7 +137,6 @@ fun ClientDetailScreen(
                 rewrites = rewrites,
             )
         } else if (existing?.dnsPolicy != null) {
-            // Explicitly clear stored policy per per-client-controls API semantics
             ClientDnsPolicy()
         } else {
             null
@@ -178,28 +179,25 @@ fun ClientDetailScreen(
                 uiPrefs = state.uiPrefs,
                 scrollBehavior = scrollBehavior,
                 backdrop = backdrop,
+                lazyListState = lazyListState,
                 expandable = false,
-                navigationIcon = { HyperBackButton(onBack) },
+                navigationIcon = { HyperBackButton(state.uiPrefs, onBack) },
                 actions = {
                     if (!isNew) {
-                        IconButton(onClick = { showDeleteDialog = true }) {
-                            Icon(
-                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
-                                contentDescription = "Удалить",
-                                tint = Color(0xFFE53935),
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { if (!isSaving) save() },
-                        modifier = Modifier.padding(end = 8.dp),
-                    ) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
-                            contentDescription = "Сохранить",
-                            tint = MiuixTheme.colorScheme.primary,
+                        HyperActionIconButton(
+                            uiPrefs = state.uiPrefs,
+                            symbol = MiuixIcons.Symbol.Delete,
+                            contentDescription = "Удалить",
+                            onClick = { showDeleteDialog = true },
+                            tint = Color(0xFFE53935),
                         )
                     }
+                    HyperActionIconButton(
+                        uiPrefs = state.uiPrefs,
+                        symbol = MiuixIcons.Symbol.Ok,
+                        contentDescription = "Сохранить",
+                        onClick = { if (!isSaving) save() },
+                    )
                 },
             )
         },
@@ -210,6 +208,7 @@ fun ClientDetailScreen(
                 .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
         ) {
             LazyColumn(
+                state = lazyListState,
                 overscrollEffect = null,
                 modifier = Modifier
                     .scrollEndHaptic()
@@ -219,7 +218,7 @@ fun ClientDetailScreen(
                     .imePadding(),
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 32.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 44.dp,
                     start = 12.dp,
                     end = 12.dp,
                 ),
@@ -227,7 +226,10 @@ fun ClientDetailScreen(
             ) {
                 if (validationError != null) {
                     item(key = "err") {
-                        Card(insideMargin = PaddingValues(14.dp)) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(14.dp),
+                        ) {
                             Text(
                                 text = validationError.orEmpty(),
                                 style = MiuixTheme.textStyles.body2,
@@ -237,12 +239,14 @@ fun ClientDetailScreen(
                     }
                 }
 
-                // Live Policy Usage Card (read-only from server)
                 val usage = existing?.dnsPolicyUsage
                 if (usage != null && initialPolicy != null && initialPolicy.isActive) {
                     item(key = "usage_title") { SmallTitle(text = "Использование политики (Live)") }
                     item(key = "usage_card") {
-                        Card(insideMargin = PaddingValues(14.dp)) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(14.dp),
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -264,10 +268,12 @@ fun ClientDetailScreen(
                     }
                 }
 
-                // Basic identity
                 item(key = "basic_title") { SmallTitle(text = "Идентификация") }
                 item(key = "basic_card") {
-                    Card(insideMargin = PaddingValues(14.dp)) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(14.dp),
+                    ) {
                         TextField(
                             state = nameState,
                             label = "Имя клиента",
@@ -276,7 +282,7 @@ fun ClientDetailScreen(
                         Spacer(Modifier.height(10.dp))
                         TextField(
                             state = idsState,
-                            label = "Идентификаторы (по одному в строке: ClientID, IP, CIDR, MAC)",
+                            label = "Идентификаторы (ClientID, IP, CIDR, MAC)",
                             useLabelAsPlaceholder = false,
                             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
                         )
@@ -319,13 +325,12 @@ fun ClientDetailScreen(
                     }
                 }
 
-                // Encrypted DNS Policy (Fork Feature!)
-                item(key = "policy_title") { SmallTitle(text = "Политика шифрованного DNS (DoT / DoH / DoQ)") }
+                item(key = "policy_title") { SmallTitle(text = "Политика шифрованного DNS") }
                 item(key = "policy_card") {
-                    Card {
+                    Card(modifier = Modifier.fillMaxWidth()) {
                         SwitchPreference(
                             title = "Включить политику клиента",
-                            summary = "QPS-лимиты, квоты, срок действия и персональные DNS-перезаписи по ClientID",
+                            summary = "QPS-лимиты, квоты, срок действия и перезаписи для DoT / DoH / DoQ по ClientID",
                             checked = policyEnabled,
                             onCheckedChange = { policyEnabled = it },
                         )
@@ -366,7 +371,7 @@ fun ClientDetailScreen(
                                 }
                                 TextField(
                                     state = expiresState,
-                                    label = "Срок действия (RFC3339, напр. 2027-01-01T00:00:00Z)",
+                                    label = "Срок действия (RFC3339)",
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -391,12 +396,12 @@ fun ClientDetailScreen(
                                 }
                                 TextField(
                                     state = allowedDomainsState,
-                                    label = "Разрешённые домены (по строке, подд. *.domain.com)",
+                                    label = "Разрешённые домены (*.domain.com)",
                                     lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
                                 )
                                 TextField(
                                     state = blockedDomainsState,
-                                    label = "Заблокированные домены (по строке, подд. *.domain.com)",
+                                    label = "Заблокированные домены (*.domain.com)",
                                     lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
                                 )
                             }
@@ -404,11 +409,10 @@ fun ClientDetailScreen(
                     }
                 }
 
-                // Per-client DNS Rewrites (Fork Feature!)
                 if (policyEnabled) {
                     item(key = "rewrites_title") { SmallTitle(text = "Персональные DNS-перезаписи (${rewrites.size})") }
                     item(key = "rewrites_card") {
-                        Card {
+                        Card(modifier = Modifier.fillMaxWidth()) {
                             if (rewrites.isEmpty()) {
                                 BasicComponent(
                                     title = "Нет персональных перезаписей",
@@ -444,10 +448,9 @@ fun ClientDetailScreen(
                     }
                 }
 
-                // Standard AdGuard Home per-client settings
                 item(key = "std_title") { SmallTitle(text = "Общие параметры клиента") }
                 item(key = "std_card") {
-                    Card {
+                    Card(modifier = Modifier.fillMaxWidth()) {
                         SwitchPreference(
                             title = "Использовать глобальные настройки",
                             checked = useGlobalSettings,
@@ -501,106 +504,106 @@ fun ClientDetailScreen(
                 }
             }
         }
-    }
 
-    // Add per-client rewrite BottomSheet
-    val rwDomainState = rememberTextFieldState()
-    val rwAnswerState = rememberTextFieldState()
-    val rwTypes = listOf("A", "AAAA", "CNAME", "NXDOMAIN")
-    var rwTypeIdx by remember { mutableIntStateOf(0) }
-    var rwError by remember { mutableStateOf<String?>(null) }
+        // Overlays INSIDE Scaffold so they bind to MiuixPopupHost
+        val rwDomainState = rememberTextFieldState()
+        val rwAnswerState = rememberTextFieldState()
+        val rwTypes = listOf("A", "AAAA", "CNAME", "NXDOMAIN")
+        var rwTypeIdx by remember { mutableIntStateOf(0) }
+        var rwError by remember { mutableStateOf<String?>(null) }
 
-    OverlayBottomSheet(
-        show = showAddRewriteSheet,
-        title = "Персональная DNS-перезапись",
-        onDismissRequest = { showAddRewriteSheet = false },
-    ) {
-        Column(
-            modifier = Modifier.padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        OverlayBottomSheet(
+            show = showAddRewriteSheet,
+            title = "Персональная DNS-перезапись",
+            onDismissRequest = { showAddRewriteSheet = false },
         ) {
-            Card {
-                OverlayDropdownPreference(
-                    title = "Тип записи",
-                    items = rwTypes,
-                    selectedIndex = rwTypeIdx,
-                    onSelectedIndexChange = { rwTypeIdx = it },
-                )
-            }
-            TextField(
-                state = rwDomainState,
-                label = "Домен (напр. *.example.org)",
-            )
-            if (rwTypes[rwTypeIdx] != "NXDOMAIN") {
+            Column(
+                modifier = Modifier.padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    OverlayDropdownPreference(
+                        title = "Тип записи",
+                        items = rwTypes,
+                        selectedIndex = rwTypeIdx,
+                        onSelectedIndexChange = { rwTypeIdx = it },
+                    )
+                }
                 TextField(
-                    state = rwAnswerState,
-                    label = when (rwTypes[rwTypeIdx]) {
-                        "A" -> "IPv4 адрес (напр. 192.0.2.1)"
-                        "AAAA" -> "IPv6 адрес (напр. 2001:db8::1)"
-                        else -> "Целевой домен CNAME"
+                    state = rwDomainState,
+                    label = "Домен (напр. *.example.org)",
+                )
+                if (rwTypes[rwTypeIdx] != "NXDOMAIN") {
+                    TextField(
+                        state = rwAnswerState,
+                        label = when (rwTypes[rwTypeIdx]) {
+                            "A" -> "IPv4 адрес (напр. 192.0.2.1)"
+                            "AAAA" -> "IPv6 адрес (напр. 2001:db8::1)"
+                            else -> "Целевой домен CNAME"
+                        },
+                    )
+                }
+                if (rwError != null) {
+                    Text(rwError.orEmpty(), style = MiuixTheme.textStyles.footnote1, color = Color(0xFFE53935))
+                }
+                TextButton(
+                    text = "Добавить",
+                    onClick = {
+                        val domain = rwDomainState.text.toString().trim()
+                        val type = rwTypes[rwTypeIdx]
+                        val answer = if (type == "NXDOMAIN") "" else rwAnswerState.text.toString().trim()
+                        if (domain.isBlank()) {
+                            rwError = "Укажите домен"
+                            return@TextButton
+                        }
+                        if (type != "NXDOMAIN" && answer.isBlank()) {
+                            rwError = "Укажите значение ответа"
+                            return@TextButton
+                        }
+                        val duplicate = rewrites.any {
+                            it.domain.equals(domain, ignoreCase = true) && it.type == type
+                        }
+                        if (duplicate) {
+                            rwError = "Запись $type для $domain уже существует"
+                            return@TextButton
+                        }
+                        rewrites = rewrites + ClientDnsRewrite(domain = domain, type = type, answer = answer)
+                        rwDomainState.setTextAndPlaceCursorAtEnd("")
+                        rwAnswerState.setTextAndPlaceCursorAtEnd("")
+                        rwError = null
+                        showAddRewriteSheet = false
                     },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (rwError != null) {
-                Text(rwError.orEmpty(), style = MiuixTheme.textStyles.footnote1, color = Color(0xFFE53935))
-            }
-            TextButton(
-                text = "Добавить",
-                onClick = {
-                    val domain = rwDomainState.text.toString().trim()
-                    val type = rwTypes[rwTypeIdx]
-                    val answer = if (type == "NXDOMAIN") "" else rwAnswerState.text.toString().trim()
-                    if (domain.isBlank()) {
-                        rwError = "Укажите домен"
-                        return@TextButton
-                    }
-                    if (type != "NXDOMAIN" && answer.isBlank()) {
-                        rwError = "Укажите значение ответа"
-                        return@TextButton
-                    }
-                    val duplicate = rewrites.any {
-                        it.domain.equals(domain, ignoreCase = true) && it.type == type
-                    }
-                    if (duplicate) {
-                        rwError = "Запись $type для $domain уже существует"
-                        return@TextButton
-                    }
-                    rewrites = rewrites + ClientDnsRewrite(domain = domain, type = type, answer = answer)
-                    rwDomainState.setTextAndPlaceCursorAtEnd("")
-                    rwAnswerState.setTextAndPlaceCursorAtEnd("")
-                    rwError = null
-                    showAddRewriteSheet = false
-                },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
-    }
 
-    OverlayDialog(
-        show = showDeleteDialog,
-        title = "Удалить клиента?",
-        summary = "Клиент «${existing?.name}» и его счётчики квот будут удалены с сервера.",
-        onDismissRequest = { showDeleteDialog = false },
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        OverlayDialog(
+            show = showDeleteDialog,
+            title = "Удалить клиента?",
+            summary = "Клиент «${existing?.name}» и его счётчики квот будут удалены с сервера.",
+            onDismissRequest = { showDeleteDialog = false },
         ) {
-            TextButton(
-                text = "Отмена",
-                onClick = { showDeleteDialog = false },
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = "Удалить",
-                onClick = {
-                    showDeleteDialog = false
-                    existing?.name?.let { viewModel.deleteClient(it, onBack) }
-                },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                modifier = Modifier.weight(1f),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    text = "Отмена",
+                    onClick = { showDeleteDialog = false },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "Удалить",
+                    onClick = {
+                        showDeleteDialog = false
+                        existing?.name?.let { viewModel.deleteClient(it, onBack) }
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

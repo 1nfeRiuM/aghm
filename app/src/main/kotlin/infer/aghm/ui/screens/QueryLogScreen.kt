@@ -1,15 +1,23 @@
 package infer.aghm.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -17,12 +25,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import infer.aghm.data.model.QueryLogEntry
 import infer.aghm.state.AghmViewModel
+import infer.aghm.ui.components.HyperActionIconButton
 import infer.aghm.ui.components.HyperTopAppBar
 import infer.aghm.ui.components.StatusPill
 import infer.aghm.ui.components.rememberHyperBackdrop
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Search
@@ -40,8 +50,11 @@ fun QueryLogScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = MiuixScrollBehavior()
+    val lazyListState = rememberLazyListState()
     val backdrop = rememberHyperBackdrop(state.uiPrefs)
     val pullState = rememberPullToRefreshState(refreshThreshold = 0.25f)
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     val searchState = rememberTextFieldState(initialText = state.queryLogSearch)
     var selectedEntry by remember { mutableStateOf<QueryLogEntry?>(null) }
@@ -50,12 +63,11 @@ fun QueryLogScreen(
     val filterTabs = remember {
         listOf(
             "Все" to "all",
-            "Блок" to "blocked",
+            "Заблокировано" to "blocked",
             "Перезапись" to "rewritten",
-            "Белый" to "whitelisted",
+            "Белый список" to "whitelisted",
         )
     }
-    val selectedTabIdx = filterTabs.indexOfFirst { it.second == state.queryLogFilter }.coerceAtLeast(0)
 
     Scaffold(
         topBar = {
@@ -64,22 +76,24 @@ fun QueryLogScreen(
                 uiPrefs = state.uiPrefs,
                 scrollBehavior = scrollBehavior,
                 backdrop = backdrop,
+                lazyListState = lazyListState,
                 actions = {
-                    IconButton(onClick = { viewModel.refreshQueryLog(reset = true) }) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                    if (state.activeServer != null) {
+                        HyperActionIconButton(
+                            uiPrefs = state.uiPrefs,
+                            symbol = MiuixIcons.Symbol.Refresh,
                             contentDescription = "Обновить",
-                            tint = MiuixTheme.colorScheme.onBackground,
+                            onClick = { viewModel.refreshQueryLog(reset = true) },
                         )
-                    }
-                    IconButton(
-                        onClick = { showClearDialog = true },
-                        modifier = Modifier.padding(end = 8.dp),
-                    ) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
+                        HyperActionIconButton(
+                            uiPrefs = state.uiPrefs,
+                            symbol = MiuixIcons.Symbol.Delete,
                             contentDescription = "Очистить журнал",
-                            tint = MiuixTheme.colorScheme.onBackground,
+                            onClick = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                showClearDialog = true
+                            },
                         )
                     }
                 },
@@ -98,6 +112,7 @@ fun QueryLogScreen(
                 contentPadding = innerPadding,
             ) {
                 LazyColumn(
+                    state = lazyListState,
                     overscrollEffect = null,
                     modifier = Modifier
                         .scrollEndHaptic()
@@ -106,56 +121,97 @@ fun QueryLogScreen(
                         .fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = innerPadding.calculateTopPadding() + 8.dp,
-                        bottom = outerBottomPadding + 24.dp,
+                        bottom = outerBottomPadding + 40.dp,
                         start = 12.dp,
                         end = 12.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     item(key = "search_bar") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            TextField(
-                                state = searchState,
-                                label = "Поиск домена или клиента...",
-                                useLabelAsPlaceholder = true,
-                                modifier = Modifier.weight(1f),
-                                onKeyboardAction = {
-                                    viewModel.setQueryLogSearch(searchState.text.toString().trim())
-                                },
-                            )
-                            IconButton(
-                                onClick = {
-                                    viewModel.setQueryLogSearch(searchState.text.toString().trim())
-                                },
-                            ) {
+                        TextField(
+                            state = searchState,
+                            label = "Поиск домена или клиента...",
+                            useLabelAsPlaceholder = true,
+                            leadingIcon = {
                                 Icon(
                                     painter = rememberSymbolPainter(MiuixIcons.Symbol.Search),
-                                    contentDescription = "Искать",
-                                    tint = MiuixTheme.colorScheme.primary,
+                                    contentDescription = "Поиск",
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.padding(start = 12.dp).size(20.dp),
                                 )
+                            },
+                            trailingIcon = {
+                                if (searchState.text.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            searchState.setTextAndPlaceCursorAtEnd("")
+                                            viewModel.setQueryLogSearch("")
+                                            focusManager.clearFocus()
+                                        },
+                                    ) {
+                                        Icon(
+                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
+                                            contentDescription = "Очистить",
+                                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            },
+                            onKeyboardAction = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                viewModel.setQueryLogSearch(searchState.text.toString().trim())
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    item(key = "filter_chips") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            itemsIndexed(filterTabs) { _, (label, key) ->
+                                val selected = state.queryLogFilter == key
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (selected) {
+                                                MiuixTheme.colorScheme.primary
+                                            } else {
+                                                MiuixTheme.colorScheme.surfaceContainer
+                                            },
+                                        )
+                                        .clickable { viewModel.setQueryLogFilter(key) }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MiuixTheme.textStyles.body2,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) {
+                                            MiuixTheme.colorScheme.onPrimary
+                                        } else {
+                                            MiuixTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
 
-                    item(key = "filter_tabs") {
-                        TabRow(
-                            tabs = filterTabs.map { it.first },
-                            selectedTabIndex = selectedTabIdx,
-                            onTabSelected = { idx ->
-                                viewModel.setQueryLogFilter(filterTabs[idx].second)
-                            },
-                        )
-                    }
-
                     if (state.queryLog.isEmpty() && !state.isLoadingQueryLog) {
                         item(key = "empty_log") {
-                            Card(insideMargin = PaddingValues(20.dp)) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(18.dp),
+                            ) {
                                 Text(
-                                    text = state.queryLogError ?: "Записей пока нет",
+                                    text = state.queryLogError
+                                        ?: if (state.activeServer == null) "Подключите сервер AdGuard Home для просмотра журнала" else "Записей пока нет",
                                     style = MiuixTheme.textStyles.body2,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
@@ -186,103 +242,103 @@ fun QueryLogScreen(
                 }
             }
         }
-    }
 
-    // Query details BottomSheet
-    val inspecting = selectedEntry
-    OverlayBottomSheet(
-        show = inspecting != null,
-        title = inspecting?.question?.displayName.orEmpty(),
-        onDismissRequest = { selectedEntry = null },
-    ) {
-        if (inspecting != null) {
-            Column(
-                modifier = Modifier.padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Card {
-                    BasicComponent(title = "Тип / Статус", summary = "${inspecting.question.type} • ${inspecting.status.ifBlank { inspecting.reason }}")
-                    BasicComponent(
-                        title = "Клиент",
-                        summary = buildString {
-                            val cname = inspecting.clientInfo?.name.orEmpty()
-                            if (cname.isNotBlank()) append("$cname • ")
-                            append(inspecting.client)
-                            if (inspecting.clientId.isNotBlank()) append(" (ID: ${inspecting.clientId})")
-                            if (inspecting.clientProto.isNotBlank()) append(" [${inspecting.clientProto.uppercase()}]")
-                        },
-                    )
-                    BasicComponent(
-                        title = "Причина",
-                        summary = "${inspecting.reason} • ${inspecting.elapsedMs} мс${if (inspecting.cached) " • Кэш" else ""}",
-                    )
-                    if (inspecting.upstream.isNotBlank()) {
-                        BasicComponent(title = "Upstream", summary = inspecting.upstream)
-                    }
-                    if (inspecting.answer.isNotEmpty()) {
-                        BasicComponent(
-                            title = "Ответы",
-                            summary = inspecting.answer.joinToString("\n") { "${it.type}: ${it.value} (TTL ${it.ttl})" },
-                        )
-                    }
-                    if (inspecting.rules.isNotEmpty()) {
-                        BasicComponent(
-                            title = "Сработавшие правила",
-                            summary = inspecting.rules.joinToString("\n") { it.text },
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // Overlays INSIDE Scaffold so they bind to MiuixPopupHost
+        val inspecting = selectedEntry
+        OverlayBottomSheet(
+            show = inspecting != null,
+            title = inspecting?.question?.displayName.orEmpty(),
+            onDismissRequest = { selectedEntry = null },
+        ) {
+            if (inspecting != null) {
+                Column(
+                    modifier = Modifier.padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    TextButton(
-                        text = "Разрешить",
-                        onClick = {
-                            viewModel.quickToggleDomainRule(inspecting.question.name, block = false)
-                            selectedEntry = null
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = "Заблокировать",
-                        onClick = {
-                            viewModel.quickToggleDomainRule(inspecting.question.name, block = true)
-                            selectedEntry = null
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                    )
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        BasicComponent(title = "Тип / Статус", summary = "${inspecting.question.type} • ${inspecting.status.ifBlank { inspecting.reason }}")
+                        BasicComponent(
+                            title = "Клиент",
+                            summary = buildString {
+                                val cname = inspecting.clientInfo?.name.orEmpty()
+                                if (cname.isNotBlank()) append("$cname • ")
+                                append(inspecting.client)
+                                if (inspecting.clientId.isNotBlank()) append(" (ID: ${inspecting.clientId})")
+                                if (inspecting.clientProto.isNotBlank()) append(" [${inspecting.clientProto.uppercase()}]")
+                            },
+                        )
+                        BasicComponent(
+                            title = "Причина",
+                            summary = "${inspecting.reason} • ${inspecting.elapsedMs} мс${if (inspecting.cached) " • Кэш" else ""}",
+                        )
+                        if (inspecting.upstream.isNotBlank()) {
+                            BasicComponent(title = "Upstream", summary = inspecting.upstream)
+                        }
+                        if (inspecting.answer.isNotEmpty()) {
+                            BasicComponent(
+                                title = "Ответы",
+                                summary = inspecting.answer.joinToString("\n") { "${it.type}: ${it.value} (TTL ${it.ttl})" },
+                            )
+                        }
+                        if (inspecting.rules.isNotEmpty()) {
+                            BasicComponent(
+                                title = "Сработавшие правила",
+                                summary = inspecting.rules.joinToString("\n") { it.text },
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        TextButton(
+                            text = "Разрешить",
+                            onClick = {
+                                viewModel.quickToggleDomainRule(inspecting.question.name, block = false)
+                                selectedEntry = null
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            text = "Заблокировать",
+                            onClick = {
+                                viewModel.quickToggleDomainRule(inspecting.question.name, block = true)
+                                selectedEntry = null
+                            },
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
-    }
 
-    OverlayDialog(
-        show = showClearDialog,
-        title = "Очистить журнал запросов?",
-        summary = "Вся история DNS-запросов на сервере будет удалена.",
-        onDismissRequest = { showClearDialog = false },
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        OverlayDialog(
+            show = showClearDialog,
+            title = "Очистить журнал запросов?",
+            summary = "Вся история DNS-запросов на сервере будет удалена.",
+            onDismissRequest = { showClearDialog = false },
         ) {
-            TextButton(
-                text = "Отмена",
-                onClick = { showClearDialog = false },
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = "Очистить",
-                onClick = {
-                    showClearDialog = false
-                    viewModel.clearQueryLog()
-                },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                modifier = Modifier.weight(1f),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    text = "Отмена",
+                    onClick = { showClearDialog = false },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "Очистить",
+                    onClick = {
+                        showClearDialog = false
+                        viewModel.clearQueryLog()
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

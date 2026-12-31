@@ -2,6 +2,7 @@ package infer.aghm.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -14,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import infer.aghm.data.model.AccessList
 import infer.aghm.data.model.ServerProfile
 import infer.aghm.state.AghmViewModel
+import infer.aghm.ui.components.HyperActionIconButton
 import infer.aghm.ui.components.HyperBackButton
 import infer.aghm.ui.components.HyperTopAppBar
 import infer.aghm.ui.components.rememberHyperBackdrop
@@ -42,13 +44,14 @@ fun ServersScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val scrollBehavior = MiuixScrollBehavior()
+    val lazyListState = rememberLazyListState()
     val backdrop = rememberHyperBackdrop(state.uiPrefs)
 
-    var showEditor by remember { mutableStateOf(state.servers.isEmpty()) }
+    var showEditor by remember { mutableStateOf(false) }
     var editingId by remember { mutableStateOf<String?>(null) }
 
-    val nameState = rememberTextFieldState()
-    val urlState = rememberTextFieldState(initialText = "http://")
+    val nameState = rememberTextFieldState(initialText = "Мой AdGuard Home")
+    val urlState = rememberTextFieldState(initialText = "https://")
     val userState = rememberTextFieldState()
     val passState = rememberTextFieldState()
     var allowSelfSigned by remember { mutableStateOf(false) }
@@ -84,19 +87,16 @@ fun ServersScreen(
                 uiPrefs = state.uiPrefs,
                 scrollBehavior = scrollBehavior,
                 backdrop = backdrop,
+                lazyListState = lazyListState,
                 expandable = false,
-                navigationIcon = { HyperBackButton(onBack) },
+                navigationIcon = { HyperBackButton(state.uiPrefs, onBack) },
                 actions = {
-                    IconButton(
+                    HyperActionIconButton(
+                        uiPrefs = state.uiPrefs,
+                        symbol = MiuixIcons.Symbol.Add,
+                        contentDescription = "Добавить сервер",
                         onClick = { openNew() },
-                        modifier = Modifier.padding(end = 8.dp),
-                    ) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
-                            contentDescription = "Добавить сервер",
-                            tint = MiuixTheme.colorScheme.primary,
-                        )
-                    }
+                    )
                 },
             )
         },
@@ -107,6 +107,7 @@ fun ServersScreen(
                 .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
         ) {
             LazyColumn(
+                state = lazyListState,
                 overscrollEffect = null,
                 modifier = Modifier
                     .scrollEndHaptic()
@@ -115,7 +116,7 @@ fun ServersScreen(
                     .fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 32.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 44.dp,
                     start = 12.dp,
                     end = 12.dp,
                 ),
@@ -123,17 +124,27 @@ fun ServersScreen(
             ) {
                 if (state.servers.isEmpty()) {
                     item(key = "no_servers") {
-                        Card(insideMargin = PaddingValues(18.dp)) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(18.dp),
+                        ) {
                             Text(
                                 text = "Нет сохранённых серверов. Нажмите +, чтобы добавить AdGuard Home.",
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
+                            Spacer(Modifier.height(14.dp))
+                            TextButton(
+                                text = "Добавить сервер",
+                                onClick = { openNew() },
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 } else {
                     item(key = "servers_list") {
-                        Card {
+                        Card(modifier = Modifier.fillMaxWidth()) {
                             state.servers.forEach { srv ->
                                 val isActive = srv.id == state.activeServerId
                                 BasicComponent(
@@ -170,89 +181,90 @@ fun ServersScreen(
                 }
             }
         }
-    }
 
-    OverlayBottomSheet(
-        show = showEditor,
-        title = if (editingId == null) "Новый сервер" else "Редактировать сервер",
-        onDismissRequest = { showEditor = false },
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(bottom = 16.dp)
-                .imePadding(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        // OverlayBottomSheet INSIDE Scaffold so it binds to MiuixPopupHost!
+        OverlayBottomSheet(
+            show = showEditor,
+            title = if (editingId == null) "Новый сервер" else "Редактировать сервер",
+            onDismissRequest = { showEditor = false },
         ) {
-            TextField(state = nameState, label = "Название сервера")
-            TextField(state = urlState, label = "URL (напр. https://dns.example.com или http://192.168.1.1:3000)")
-            TextField(state = userState, label = "Логин (опционально)")
-            TextField(state = passState, label = "Пароль (опционально)")
-            Card {
-                SwitchPreference(
-                    title = "Доверять самоподписанному TLS",
-                    summary = "Для локальных серверов с собственным сертификатом",
-                    checked = allowSelfSigned,
-                    onCheckedChange = { allowSelfSigned = it },
-                )
-            }
-            if (testResult != null) {
-                Text(
-                    text = testResult.orEmpty(),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = if (testResult!!.startsWith("OK")) Color(0xFF2E9B5F) else Color(0xFFE53935),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Column(
+                modifier = Modifier
+                    .padding(bottom = 16.dp)
+                    .imePadding(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextButton(
-                    text = if (isTesting) "Проверка..." else "Проверить",
-                    enabled = !isTesting,
-                    onClick = {
-                        val candidate = ServerProfile(
-                            id = editingId ?: UUID.randomUUID().toString(),
-                            name = nameState.text.toString().trim().ifBlank { "AdGuard Home" },
-                            baseUrl = urlState.text.toString().trim(),
-                            username = userState.text.toString().trim(),
-                            password = passState.text.toString(),
-                            allowSelfSigned = allowSelfSigned,
-                        )
-                        isTesting = true
-                        testResult = null
-                        scope.launch {
-                            val res = viewModel.testServerConnection(candidate)
-                            isTesting = false
-                            testResult = res.fold(
-                                onSuccess = { "OK • AdGuard Home v${it.version}" },
-                                onFailure = { "Ошибка: ${it.message}" },
+                TextField(state = nameState, label = "Название сервера")
+                TextField(state = urlState, label = "URL (https://dns.example.com или http://192.168.1.1:3000)")
+                TextField(state = userState, label = "Логин (опционально)")
+                TextField(state = passState, label = "Пароль (опционально)")
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    SwitchPreference(
+                        title = "Доверять самоподписанному TLS",
+                        summary = "Для локальных серверов с собственным сертификатом",
+                        checked = allowSelfSigned,
+                        onCheckedChange = { allowSelfSigned = it },
+                    )
+                }
+                if (testResult != null) {
+                    Text(
+                        text = testResult.orEmpty(),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = if (testResult!!.startsWith("OK")) Color(0xFF2E9B5F) else Color(0xFFE53935),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TextButton(
+                        text = if (isTesting) "Проверка..." else "Проверить",
+                        enabled = !isTesting,
+                        onClick = {
+                            val candidate = ServerProfile(
+                                id = editingId ?: UUID.randomUUID().toString(),
+                                name = nameState.text.toString().trim().ifBlank { "AdGuard Home" },
+                                baseUrl = urlState.text.toString().trim(),
+                                username = userState.text.toString().trim(),
+                                password = passState.text.toString(),
+                                allowSelfSigned = allowSelfSigned,
                             )
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    text = "Сохранить",
-                    onClick = {
-                        val url = urlState.text.toString().trim()
-                        if (url.isBlank() || url == "http://" || url == "https://") {
-                            testResult = "Укажите корректный URL сервера"
-                            return@TextButton
-                        }
-                        val profile = ServerProfile(
-                            id = editingId ?: UUID.randomUUID().toString(),
-                            name = nameState.text.toString().trim().ifBlank { "AdGuard Home" },
-                            baseUrl = url,
-                            username = userState.text.toString().trim(),
-                            password = passState.text.toString(),
-                            allowSelfSigned = allowSelfSigned,
-                        )
-                        viewModel.saveServer(profile, selectImmediately = true)
-                        showEditor = false
-                    },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f),
-                )
+                            isTesting = true
+                            testResult = null
+                            scope.launch {
+                                val res = viewModel.testServerConnection(candidate)
+                                isTesting = false
+                                testResult = res.fold(
+                                    onSuccess = { "OK • AdGuard Home v${it.version}" },
+                                    onFailure = { "Ошибка: ${it.message}" },
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        text = "Сохранить",
+                        onClick = {
+                            val url = urlState.text.toString().trim()
+                            if (url.isBlank() || url == "http://" || url == "https://") {
+                                testResult = "Укажите корректный URL сервера"
+                                return@TextButton
+                            }
+                            val profile = ServerProfile(
+                                id = editingId ?: UUID.randomUUID().toString(),
+                                name = nameState.text.toString().trim().ifBlank { "AdGuard Home" },
+                                baseUrl = url,
+                                username = userState.text.toString().trim(),
+                                password = passState.text.toString(),
+                                allowSelfSigned = allowSelfSigned,
+                            )
+                            viewModel.saveServer(profile, selectImmediately = true)
+                            showEditor = false
+                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -265,6 +277,7 @@ fun AccessControlScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = MiuixScrollBehavior()
+    val lazyListState = rememberLazyListState()
     val backdrop = rememberHyperBackdrop(state.uiPrefs)
 
     LaunchedEffect(Unit) {
@@ -283,10 +296,14 @@ fun AccessControlScreen(
                 uiPrefs = state.uiPrefs,
                 scrollBehavior = scrollBehavior,
                 backdrop = backdrop,
+                lazyListState = lazyListState,
                 expandable = false,
-                navigationIcon = { HyperBackButton(onBack) },
+                navigationIcon = { HyperBackButton(state.uiPrefs, onBack) },
                 actions = {
-                    IconButton(
+                    HyperActionIconButton(
+                        uiPrefs = state.uiPrefs,
+                        symbol = MiuixIcons.Symbol.Ok,
+                        contentDescription = "Сохранить",
                         onClick = {
                             viewModel.saveAccessList(
                                 AccessList(
@@ -296,14 +313,7 @@ fun AccessControlScreen(
                                 ),
                             )
                         },
-                        modifier = Modifier.padding(end = 8.dp),
-                    ) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
-                            contentDescription = "Сохранить",
-                            tint = MiuixTheme.colorScheme.primary,
-                        )
-                    }
+                    )
                 },
             )
         },
@@ -314,6 +324,7 @@ fun AccessControlScreen(
                 .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
         ) {
             LazyColumn(
+                state = lazyListState,
                 overscrollEffect = null,
                 modifier = Modifier
                     .scrollEndHaptic()
@@ -323,14 +334,17 @@ fun AccessControlScreen(
                     .imePadding(),
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 32.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 44.dp,
                     start = 12.dp,
                     end = 12.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "access_card") {
-                    Card(insideMargin = PaddingValues(14.dp)) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(14.dp),
+                    ) {
                         TextField(
                             state = allowedState,
                             label = "Разрешённые клиенты (IP / CIDR / ClientID)",
@@ -362,15 +376,16 @@ fun ThemeSettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = MiuixScrollBehavior()
+    val lazyListState = rememberLazyListState()
     val backdrop = rememberHyperBackdrop(state.uiPrefs)
 
     val colorModes = listOf(
-        "Системная (HyperOS)",
+        "Системная",
         "Светлая",
         "Тёмная",
-        "Monet Системная (HyperOS 4)",
-        "Monet Светлая",
-        "Monet Тёмная",
+        "Monet (Системная)",
+        "Monet (Светлая)",
+        "Monet (Тёмная)",
     )
 
     Scaffold(
@@ -380,8 +395,9 @@ fun ThemeSettingsScreen(
                 uiPrefs = state.uiPrefs,
                 scrollBehavior = scrollBehavior,
                 backdrop = backdrop,
+                lazyListState = lazyListState,
                 expandable = false,
-                navigationIcon = { HyperBackButton(onBack) },
+                navigationIcon = { HyperBackButton(state.uiPrefs, onBack) },
             )
         },
     ) { innerPadding ->
@@ -391,6 +407,7 @@ fun ThemeSettingsScreen(
                 .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
         ) {
             LazyColumn(
+                state = lazyListState,
                 overscrollEffect = null,
                 modifier = Modifier
                     .scrollEndHaptic()
@@ -399,14 +416,14 @@ fun ThemeSettingsScreen(
                     .fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 32.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 44.dp,
                     start = 12.dp,
                     end = 12.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "theme_card") {
-                    Card {
+                    Card(modifier = Modifier.fillMaxWidth()) {
                         OverlayDropdownPreference(
                             title = "Цветовая схема",
                             items = colorModes,
@@ -437,14 +454,6 @@ fun ThemeSettingsScreen(
                             checked = state.uiPrefs.enableSquircle,
                             onCheckedChange = { enabled ->
                                 viewModel.updateUiPreferences { it.copy(enableSquircle = enabled) }
-                            },
-                        )
-                        SwitchPreference(
-                            title = "Автопроверка обновлений при запуске",
-                            summary = "Проверять новые релизы в GitHub",
-                            checked = state.uiPrefs.autoCheckUpdates,
-                            onCheckedChange = { enabled ->
-                                viewModel.updateUiPreferences { it.copy(autoCheckUpdates = enabled) }
                             },
                         )
                     }
