@@ -1,0 +1,469 @@
+package infer.aghm.ui.screens
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import infer.aghm.data.model.UpdateUiState
+import infer.aghm.state.AghmViewModel
+import infer.aghm.ui.components.*
+import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.*
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import java.util.Locale
+
+@Composable
+fun DashboardScreen(
+    viewModel: AghmViewModel,
+    outerBottomPadding: Dp,
+    onOpenServers: () -> Unit,
+    onOpenClientsTab: () -> Unit,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val scrollBehavior = MiuixScrollBehavior()
+    val backdrop = rememberHyperBackdrop(state.uiPrefs)
+    val pullState = rememberPullToRefreshState(refreshThreshold = 0.25f)
+
+    var showPauseSheet by remember { mutableStateOf(false) }
+    var showResetStatsDialog by remember { mutableStateOf(false) }
+
+    val activeServer = state.activeServer
+    val status = state.status
+    val stats = state.stats
+
+    Scaffold(
+        topBar = {
+            HyperTopAppBar(
+                title = activeServer?.name ?: "AGHM",
+                subtitle = status?.let { "v${it.version} • DNS :${it.dnsPort}" }
+                    ?: (activeServer?.normalizedBaseUrl ?: "Сервер не настроен"),
+                uiPrefs = state.uiPrefs,
+                scrollBehavior = scrollBehavior,
+                backdrop = backdrop,
+                actions = {
+                    IconButton(onClick = onOpenServers) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.NetworkControl),
+                            contentDescription = "Серверы",
+                            tint = MiuixTheme.colorScheme.onBackground,
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.refreshAll() },
+                        modifier = Modifier.padding(end = 8.dp),
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                            contentDescription = "Обновить",
+                            tint = MiuixTheme.colorScheme.onBackground,
+                        )
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+        ) {
+            if (activeServer == null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.ShieldFill),
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier.size(64.dp),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = "Подключите AdGuard Home",
+                        style = MiuixTheme.textStyles.title2,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Добавьте сервер 1nfeRiuM/AdGuardHome для управления политиками шифрованного DNS, лимитами QPS, квотами и перезаписями.",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    TextButton(
+                        text = "Добавить сервер",
+                        onClick = onOpenServers,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                PullToRefresh(
+                    isRefreshing = state.isLoadingDashboard,
+                    onRefresh = { viewModel.refreshDashboard() },
+                    pullToRefreshState = pullState,
+                    contentPadding = innerPadding,
+                ) {
+                    LazyColumn(
+                        overscrollEffect = null,
+                        modifier = Modifier
+                            .scrollEndHaptic()
+                            .overScrollVertical(onOffsetChanged = { scrollBehavior.state.overscrollOffset = it })
+                            .nestedScroll(scrollBehavior.nestedScrollConnection)
+                            .fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            top = innerPadding.calculateTopPadding() + 8.dp,
+                            bottom = outerBottomPadding + 24.dp,
+                            start = 12.dp,
+                            end = 12.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // Update available banner
+                        val upd = state.updateState
+                        if (upd is UpdateUiState.Available) {
+                            item(key = "update_banner") {
+                                Card(insideMargin = PaddingValues(14.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Доступно обновление v${upd.version}",
+                                                style = MiuixTheme.textStyles.headline2,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            if (upd.releaseNotes.isNotBlank()) {
+                                                Text(
+                                                    text = upd.releaseNotes.lineSequence().firstOrNull().orEmpty(),
+                                                    style = MiuixTheme.textStyles.footnote1,
+                                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        if (upd.apkUrl != null) {
+                                            TextButton(
+                                                text = "Обновить",
+                                                onClick = { viewModel.downloadAndInstallUpdate(upd.apkUrl, upd.version) },
+                                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Error banner
+                        if (state.dashboardError != null) {
+                            item(key = "dash_error") {
+                                Card(insideMargin = PaddingValues(14.dp)) {
+                                    Text(
+                                        text = "Ошибка подключения",
+                                        style = MiuixTheme.textStyles.headline2,
+                                        color = Color(0xFFE53935),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = state.dashboardError.orEmpty(),
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Protection Hero Card
+                        item(key = "protection_hero") {
+                            val enabled = status?.protectionEnabled ?: false
+                            val accent by animateColorAsState(
+                                targetValue = if (enabled) Color(0xFF2E9B5F) else Color(0xFFE53935),
+                                animationSpec = spring(stiffness = 300f),
+                                label = "protectionAccent",
+                            )
+                            Card(insideMargin = PaddingValues(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .background(accent.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painter = rememberSymbolPainter(
+                                                if (enabled) MiuixIcons.Symbol.ShieldFill else MiuixIcons.Symbol.Pause,
+                                            ),
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(26.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (enabled) "Защита активна" else "Защита приостановлена",
+                                            style = MiuixTheme.textStyles.title3,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MiuixTheme.colorScheme.onSurface,
+                                        )
+                                        val pauseSec = (status?.protectionDisabledDuration ?: 0L) / 1000L
+                                        val sub = when {
+                                            enabled -> state.tlsStatus?.serverName?.takeIf { it.isNotBlank() }?.let { "DoT/DoH: $it" } ?: "DNS-фильтрация работает"
+                                            pauseSec > 0 -> "Возобновится через ${pauseSec / 60}м ${pauseSec % 60}с"
+                                            else -> "Приостановлена вручную"
+                                        }
+                                        Text(
+                                            text = sub,
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = enabled,
+                                        onCheckedChange = { wantEnable ->
+                                            if (wantEnable) {
+                                                viewModel.setProtection(true)
+                                            } else {
+                                                showPauseSheet = true
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        // 2x2 Metrics Grid
+                        if (stats != null) {
+                            item(key = "metrics_row_1") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    StatMetricCard(
+                                        title = "DNS-запросы",
+                                        value = formatCompactNumber(stats.numDnsQueries),
+                                        subtitle = "Всего за период",
+                                        accentColor = MiuixTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    StatMetricCard(
+                                        title = "Заблокировано",
+                                        value = formatCompactNumber(stats.totalBlocked),
+                                        subtitle = String.format(Locale.US, "%.1f%% от всех", stats.blockedPercent),
+                                        accentColor = Color(0xFFE53935),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            item(key = "metrics_row_2") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    StatMetricCard(
+                                        title = "Ср. время ответа",
+                                        value = String.format(Locale.US, "%.1f мс", stats.avgProcessingTime * 1000.0),
+                                        subtitle = "Обработка DNS",
+                                        accentColor = Color(0xFF00897B),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    val policyClients = state.clients.count { it.dnsPolicy?.isActive == true }
+                                    StatMetricCard(
+                                        title = "Политики DNS",
+                                        value = "$policyClients / ${state.clients.size}",
+                                        subtitle = "Клиенты с политикой",
+                                        accentColor = Color(0xFF7B61FF),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+
+                            // Hourly Chart
+                            if (stats.dnsQueries.isNotEmpty()) {
+                                item(key = "chart_title") {
+                                    SmallTitle(text = "Активность DNS")
+                                }
+                                item(key = "chart_card") {
+                                    Card(insideMargin = PaddingValues(16.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (stats.timeUnits == "days") "По дням" else "По часам",
+                                                style = MiuixTheme.textStyles.headline2,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                StatusPill("Запросы", MiuixTheme.colorScheme.primary.copy(alpha = 0.15f), MiuixTheme.colorScheme.primary)
+                                                StatusPill("Блок", Color(0xFFE53935).copy(alpha = 0.15f), Color(0xFFE53935))
+                                            }
+                                        }
+                                        Spacer(Modifier.height(14.dp))
+                                        HourlyQueriesChart(
+                                            queries = stats.dnsQueries,
+                                            blocked = stats.blockedFiltering,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Top Blocked Domains
+                            if (stats.topBlockedDomains.isNotEmpty()) {
+                                item(key = "top_blocked_title") { SmallTitle(text = "Топ заблокированных доменов") }
+                                item(key = "top_blocked_card") {
+                                    Card {
+                                        stats.topBlockedDomains.take(6).forEach { map ->
+                                            val entry = map.entries.firstOrNull() ?: return@forEach
+                                            BasicComponent(
+                                                title = entry.key,
+                                                endActions = {
+                                                    Text(
+                                                        text = formatCompactNumber(entry.value),
+                                                        style = MiuixTheme.textStyles.body2,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = Color(0xFFE53935),
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Top Queried Domains
+                            if (stats.topQueriedDomains.isNotEmpty()) {
+                                item(key = "top_queried_title") { SmallTitle(text = "Топ запрашиваемых доменов") }
+                                item(key = "top_queried_card") {
+                                    Card {
+                                        stats.topQueriedDomains.take(6).forEach { map ->
+                                            val entry = map.entries.firstOrNull() ?: return@forEach
+                                            BasicComponent(
+                                                title = entry.key,
+                                                endActions = {
+                                                    Text(
+                                                        text = formatCompactNumber(entry.value),
+                                                        style = MiuixTheme.textStyles.body2,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MiuixTheme.colorScheme.primary,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Quick actions
+                            item(key = "quick_actions_title") { SmallTitle(text = "Быстрые действия") }
+                            item(key = "quick_actions_card") {
+                                Card {
+                                    ArrowPreference(
+                                        title = "Клиенты и политики DNS",
+                                        summary = "QPS-лимиты, квоты, персональные перезаписи",
+                                        onClick = onOpenClientsTab,
+                                    )
+                                    ArrowPreference(
+                                        title = "Сбросить статистику",
+                                        summary = "Очистить все счётчики запросов",
+                                        onClick = { showResetStatsDialog = true },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Pause protection duration BottomSheet
+    OverlayBottomSheet(
+        show = showPauseSheet,
+        title = "Приостановить защиту",
+        onDismissRequest = { showPauseSheet = false },
+    ) {
+        val options = listOf(
+            "На 1 минуту" to 60_000L,
+            "На 5 минут" to 5 * 60_000L,
+            "На 15 минут" to 15 * 60_000L,
+            "На 1 час" to 60 * 60_000L,
+            "До включения вручную" to 0L,
+        )
+        Card(modifier = Modifier.padding(bottom = 16.dp)) {
+            options.forEach { (label, ms) ->
+                ArrowPreference(
+                    title = label,
+                    onClick = {
+                        showPauseSheet = false
+                        viewModel.setProtection(enabled = false, durationMs = if (ms > 0L) ms else null)
+                    },
+                )
+            }
+        }
+    }
+
+    // Reset stats confirmation dialog
+    OverlayDialog(
+        show = showResetStatsDialog,
+        title = "Сбросить статистику?",
+        summary = "Все накопленные счётчики DNS-запросов и графики будут очищены.",
+        onDismissRequest = { showResetStatsDialog = false },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TextButton(
+                text = "Отмена",
+                onClick = { showResetStatsDialog = false },
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                text = "Сбросить",
+                onClick = {
+                    showResetStatsDialog = false
+                    viewModel.resetStats()
+                },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}

@@ -1,0 +1,333 @@
+package infer.aghm.ui.screens
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import infer.aghm.state.AghmViewModel
+import infer.aghm.ui.components.HyperBackButton
+import infer.aghm.ui.components.HyperTopAppBar
+import infer.aghm.ui.components.formatCompactNumber
+import infer.aghm.ui.components.rememberHyperBackdrop
+import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+@Composable
+fun FilteringScreen(
+    viewModel: AghmViewModel,
+    onBack: () -> Unit,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val scrollBehavior = MiuixScrollBehavior()
+    val backdrop = rememberHyperBackdrop(state.uiPrefs)
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshFilteringAndRewrites()
+    }
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("Фильтры", "Перезаписи", "Правила")
+
+    var showAddFilterSheet by remember { mutableStateOf(false) }
+    var addFilterIsWhitelist by remember { mutableStateOf(false) }
+    var showAddRewriteSheet by remember { mutableStateOf(false) }
+
+    val filtering = state.filteringStatus
+    val userRulesState = rememberTextFieldState(
+        initialText = filtering?.userRules?.joinToString("\n").orEmpty(),
+    )
+    LaunchedEffect(filtering?.userRules) {
+        val joined = filtering?.userRules?.joinToString("\n").orEmpty()
+        if (userRulesState.text.toString().isEmpty() && joined.isNotEmpty()) {
+            userRulesState.setTextAndPlaceCursorAtEnd(joined)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            HyperTopAppBar(
+                title = "Фильтры и перезаписи",
+                uiPrefs = state.uiPrefs,
+                scrollBehavior = scrollBehavior,
+                backdrop = backdrop,
+                expandable = false,
+                navigationIcon = { HyperBackButton(onBack) },
+                actions = {
+                    if (selectedTab == 0) {
+                        IconButton(onClick = { viewModel.refreshAllFilterLists() }) {
+                            Icon(
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                                contentDescription = "Обновить списки",
+                                tint = MiuixTheme.colorScheme.onBackground,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                addFilterIsWhitelist = false
+                                showAddFilterSheet = true
+                            },
+                            modifier = Modifier.padding(end = 8.dp),
+                        ) {
+                            Icon(
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
+                                contentDescription = "Добавить фильтр",
+                                tint = MiuixTheme.colorScheme.primary,
+                            )
+                        }
+                    } else if (selectedTab == 1) {
+                        IconButton(
+                            onClick = { showAddRewriteSheet = true },
+                            modifier = Modifier.padding(end = 8.dp),
+                        ) {
+                            Icon(
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
+                                contentDescription = "Добавить перезапись",
+                                tint = MiuixTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+        ) {
+            LazyColumn(
+                overscrollEffect = null,
+                modifier = Modifier
+                    .scrollEndHaptic()
+                    .overScrollVertical(onOffsetChanged = { scrollBehavior.state.overscrollOffset = it })
+                    .nestedScroll(scrollBehavior.nestedScrollConnection)
+                    .fillMaxSize()
+                    .imePadding(),
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 32.dp,
+                    start = 12.dp,
+                    end = 12.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "filt_tabs") {
+                    TabRow(
+                        tabs = tabs,
+                        selectedTabIndex = selectedTab,
+                        onTabSelected = { selectedTab = it },
+                    )
+                }
+
+                when (selectedTab) {
+                    0 -> {
+                        item(key = "blocklists_title") {
+                            SmallTitle(text = "Чёрные списки (${filtering?.filters?.size ?: 0})")
+                        }
+                        item(key = "blocklists_card") {
+                            Card {
+                                val lists = filtering?.filters.orEmpty()
+                                if (lists.isEmpty()) {
+                                    BasicComponent(title = "Списки блокировок не добавлены")
+                                } else {
+                                    lists.forEach { f ->
+                                        SwitchPreference(
+                                            title = f.name,
+                                            summary = "${formatCompactNumber(f.rulesCount)} правил • ${f.url}",
+                                            checked = f.enabled,
+                                            onCheckedChange = { viewModel.toggleFilter(f, whitelist = false, enabled = it) },
+                                            endActions = {
+                                                IconButton(onClick = { viewModel.removeFilter(f.url, whitelist = false) }) {
+                                                    Icon(
+                                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
+                                                        contentDescription = "Удалить",
+                                                        tint = Color(0xFFE53935),
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item(key = "whitelists_title") {
+                            SmallTitle(text = "Белые списки (${filtering?.whitelistFilters?.size ?: 0})")
+                        }
+                        item(key = "whitelists_card") {
+                            Card {
+                                val lists = filtering?.whitelistFilters.orEmpty()
+                                if (lists.isEmpty()) {
+                                    BasicComponent(title = "Белые списки не добавлены")
+                                } else {
+                                    lists.forEach { f ->
+                                        SwitchPreference(
+                                            title = f.name,
+                                            summary = "${formatCompactNumber(f.rulesCount)} правил",
+                                            checked = f.enabled,
+                                            onCheckedChange = { viewModel.toggleFilter(f, whitelist = true, enabled = it) },
+                                            endActions = {
+                                                IconButton(onClick = { viewModel.removeFilter(f.url, whitelist = true) }) {
+                                                    Icon(
+                                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
+                                                        contentDescription = "Удалить",
+                                                        tint = Color(0xFFE53935),
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        item(key = "rw_title") {
+                            SmallTitle(text = "Глобальные DNS-перезаписи (${state.rewrites.size})")
+                        }
+                        item(key = "rw_card") {
+                            Card {
+                                if (state.rewrites.isEmpty()) {
+                                    BasicComponent(
+                                        title = "Нет глобальных перезаписей",
+                                        summary = "Нажмите +, чтобы добавить правило",
+                                    )
+                                } else {
+                                    state.rewrites.forEach { rw ->
+                                        SwitchPreference(
+                                            title = rw.domain,
+                                            summary = "→ ${rw.answer}",
+                                            checked = rw.enabled,
+                                            onCheckedChange = { viewModel.toggleGlobalRewrite(rw, it) },
+                                            endActions = {
+                                                IconButton(onClick = { viewModel.deleteGlobalRewrite(rw) }) {
+                                                    Icon(
+                                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
+                                                        contentDescription = "Удалить",
+                                                        tint = Color(0xFFE53935),
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    2 -> {
+                        item(key = "rules_title") { SmallTitle(text = "Пользовательские правила фильтрации") }
+                        item(key = "rules_card") {
+                            Card(insideMargin = PaddingValues(14.dp)) {
+                                TextField(
+                                    state = userRulesState,
+                                    label = "Правила AdGuard (||example.org^, @@||ok.org^)",
+                                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 8, maxHeightInLines = 20),
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                TextButton(
+                                    text = "Сохранить правила",
+                                    onClick = {
+                                        val rules = userRulesState.text.toString().lines().filter { it.isNotBlank() }
+                                        viewModel.saveUserRules(rules)
+                                    },
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Add Filter Sheet
+    val filterNameState = rememberTextFieldState()
+    val filterUrlState = rememberTextFieldState()
+    OverlayBottomSheet(
+        show = showAddFilterSheet,
+        title = "Добавить список фильтров",
+        onDismissRequest = { showAddFilterSheet = false },
+    ) {
+        Column(
+            modifier = Modifier.padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TextField(state = filterNameState, label = "Название")
+            TextField(state = filterUrlState, label = "URL списка (https://...)")
+            Card {
+                SwitchPreference(
+                    title = "Белый список (разрешающий)",
+                    checked = addFilterIsWhitelist,
+                    onCheckedChange = { addFilterIsWhitelist = it },
+                )
+            }
+            TextButton(
+                text = "Добавить",
+                onClick = {
+                    val name = filterNameState.text.toString().trim()
+                    val url = filterUrlState.text.toString().trim()
+                    if (name.isNotBlank() && url.isNotBlank()) {
+                        viewModel.addFilter(name, url, addFilterIsWhitelist)
+                        filterNameState.setTextAndPlaceCursorAtEnd("")
+                        filterUrlState.setTextAndPlaceCursorAtEnd("")
+                        showAddFilterSheet = false
+                    }
+                },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    // Add Global Rewrite Sheet
+    val rwDomain = rememberTextFieldState()
+    val rwAnswer = rememberTextFieldState()
+    OverlayBottomSheet(
+        show = showAddRewriteSheet,
+        title = "Новая DNS-перезапись",
+        onDismissRequest = { showAddRewriteSheet = false },
+    ) {
+        Column(
+            modifier = Modifier.padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TextField(state = rwDomain, label = "Домен (напр. *.local.lan)")
+            TextField(state = rwAnswer, label = "Ответ (IP или домен)")
+            TextButton(
+                text = "Добавить",
+                onClick = {
+                    val d = rwDomain.text.toString().trim()
+                    val a = rwAnswer.text.toString().trim()
+                    if (d.isNotBlank() && a.isNotBlank()) {
+                        viewModel.addGlobalRewrite(d, a)
+                        rwDomain.setTextAndPlaceCursorAtEnd("")
+                        rwAnswer.setTextAndPlaceCursorAtEnd("")
+                        showAddRewriteSheet = false
+                    }
+                },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
