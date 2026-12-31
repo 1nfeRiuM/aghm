@@ -198,6 +198,18 @@ class AghApiClient(
         postUnit("/control/clients/delete", ClientDeleteRequest(name = name))
     }
 
+    suspend fun setClientSniProxy(
+        name: String,
+        enabled: Boolean,
+        ipv4: String? = null,
+        ipv6: String? = null,
+    ) {
+        postUnit(
+            "/control/clients/sni_proxy",
+            SniProxyRequest(name = name, enabled = enabled, ipv4 = ipv4, ipv6 = ipv6),
+        )
+    }
+
     // --- TLS Status ---
 
     suspend fun getTlsStatus(): TlsStatus = get("/control/tls/status")

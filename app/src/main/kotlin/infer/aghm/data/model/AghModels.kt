@@ -127,6 +127,7 @@ data class ClientsResponse(
     val clients: List<ClientEntry> = emptyList(),
     @SerialName("auto_clients") val autoClients: List<AutoClient> = emptyList(),
     @SerialName("supported_tags") val supportedTags: List<String> = emptyList(),
+    @SerialName("sni_proxy_supported") val sniProxySupported: Boolean = false,
 )
 
 @Serializable
@@ -169,8 +170,23 @@ data class SafeSearchConfig(
     val youtube: Boolean = false,
 )
 
+@Serializable
+data class SniProxyConfig(
+    val enabled: Boolean = false,
+    val ipv4: String = "",
+    val ipv6: String = "",
+)
+
+@Serializable
+data class SniProxyRequest(
+    val name: String,
+    val enabled: Boolean,
+    val ipv4: String? = null,
+    val ipv6: String? = null,
+)
+
 /**
- * 1nfeRiuM/AdGuardHome per-client-controls fork:
+ * 1nfeRiuM/AdGuardHome per-client-controls / preview/sni-proxy fork:
  * Per-client encrypted DNS policy (DoT / DoH / DoQ matched by ClientID).
  */
 @Serializable
@@ -184,11 +200,13 @@ data class ClientDnsPolicy(
     @SerialName("allowed_domains") val allowedDomains: List<String> = emptyList(),
     @SerialName("blocked_domains") val blockedDomains: List<String> = emptyList(),
     val rewrites: List<ClientDnsRewrite> = emptyList(),
+    @SerialName("sni_proxy") val sniProxy: SniProxyConfig? = null,
 ) {
     val isActive: Boolean
         get() = rate > 0 || burst > 0 || daily > 0L || monthly > 0L ||
             disabled || expires.isNotBlank() ||
-            allowedDomains.isNotEmpty() || blockedDomains.isNotEmpty() || rewrites.isNotEmpty()
+            allowedDomains.isNotEmpty() || blockedDomains.isNotEmpty() ||
+            rewrites.isNotEmpty() || (sniProxy?.enabled == true)
 }
 
 @Serializable

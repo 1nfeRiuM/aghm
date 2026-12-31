@@ -3,10 +3,13 @@ package infer.aghm.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,16 +21,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import infer.aghm.data.model.StatsResponse
 import infer.aghm.data.model.UpdateUiState
 import infer.aghm.state.AghmViewModel
 import infer.aghm.ui.components.*
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.*
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -50,6 +54,8 @@ fun DashboardScreen(
 
     var showPauseSheet by remember { mutableStateOf(false) }
     var showResetStatsDialog by remember { mutableStateOf(false) }
+    var topActivityTab by remember { mutableIntStateOf(0) }
+    var showAllTopSheet by remember { mutableStateOf(false) }
 
     val activeServer = state.activeServer
     val status = state.status
@@ -59,7 +65,7 @@ fun DashboardScreen(
         topBar = {
             HyperTopAppBar(
                 title = activeServer?.name ?: "AGHM",
-                subtitle = status?.let { "v${it.version} • DNS :${it.dnsPort}" }
+                subtitle = status?.let { "v${it.version.trimStart('v', 'V')} • DNS :${it.dnsPort}" }
                     ?: (activeServer?.normalizedBaseUrl ?: "Сервер не настроен"),
                 uiPrefs = state.uiPrefs,
                 scrollBehavior = scrollBehavior,
@@ -122,7 +128,7 @@ fun DashboardScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Добавьте сервер 1nfeRiuM/AdGuardHome для управления политиками шифрованного DNS, лимитами QPS, квотами и перезаписями.",
+                        text = "Добавьте сервер 1nfeRiuM/AdGuardHome для управления политиками шифрованного DNS, SNI-прокси, лимитами QPS и квотами.",
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         textAlign = TextAlign.Center,
@@ -358,53 +364,21 @@ fun DashboardScreen(
                                         HourlyQueriesChart(
                                             queries = stats.dnsQueries,
                                             blocked = stats.blockedFiltering,
+                                            timeUnits = stats.timeUnits,
                                         )
                                     }
                                 }
                             }
 
-                            if (stats.topBlockedDomains.isNotEmpty()) {
-                                item(key = "top_blocked_title") { SmallTitle(text = "Топ заблокированных доменов") }
-                                item(key = "top_blocked_card") {
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        stats.topBlockedDomains.take(6).forEach { map ->
-                                            val entry = map.entries.firstOrNull() ?: return@forEach
-                                            BasicComponent(
-                                                title = entry.key,
-                                                endActions = {
-                                                    Text(
-                                                        text = formatCompactNumber(entry.value),
-                                                        style = MiuixTheme.textStyles.body2,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = Color(0xFFE53935),
-                                                    )
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (stats.topQueriedDomains.isNotEmpty()) {
-                                item(key = "top_queried_title") { SmallTitle(text = "Топ запрашиваемых доменов") }
-                                item(key = "top_queried_card") {
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        stats.topQueriedDomains.take(6).forEach { map ->
-                                            val entry = map.entries.firstOrNull() ?: return@forEach
-                                            BasicComponent(
-                                                title = entry.key,
-                                                endActions = {
-                                                    Text(
-                                                        text = formatCompactNumber(entry.value),
-                                                        style = MiuixTheme.textStyles.body2,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MiuixTheme.colorScheme.primary,
-                                                    )
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
+                            // Unified Compact Top Activity Card (4 tabs + progress bars + "Все записи >")
+                            item(key = "top_activity_title") { SmallTitle(text = "Топ активности") }
+                            item(key = "top_activity_card") {
+                                TopActivityCard(
+                                    stats = stats,
+                                    selectedTab = topActivityTab,
+                                    onSelectTab = { topActivityTab = it },
+                                    onShowAll = { showAllTopSheet = true },
+                                )
                             }
 
                             item(key = "quick_actions_title") { SmallTitle(text = "Быстрые действия") }
@@ -412,7 +386,7 @@ fun DashboardScreen(
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     ArrowPreference(
                                         title = "Клиенты и политики DNS",
-                                        summary = "QPS-лимиты, квоты, персональные перезаписи",
+                                        summary = "SNI-прокси, QPS-лимиты, квоты, перезаписи",
                                         onClick = onOpenClientsTab,
                                     )
                                     ArrowPreference(
@@ -428,7 +402,7 @@ fun DashboardScreen(
             }
         }
 
-        // Overlays INSIDE Scaffold so they bind to MiuixPopupHost
+        // Truly Glass Pause Protection Sheet
         HyperBottomSheet(
             show = showPauseSheet,
             title = "Приостановить защиту",
@@ -443,15 +417,56 @@ fun DashboardScreen(
                 "На 1 час" to 60 * 60_000L,
                 "До включения вручную" to 0L,
             )
-            Card(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 options.forEach { (label, ms) ->
-                    ArrowPreference(
-                        title = label,
+                    GlassDialogButton(
                         onClick = {
                             showPauseSheet = false
                             viewModel.setProtection(enabled = false, durationMs = if (ms > 0L) ms else null)
                         },
-                    )
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(text = label, style = MiuixTheme.textStyles.button)
+                    }
+                }
+            }
+        }
+
+        // All Top Activity Sheet (truly glass)
+        if (stats != null) {
+            val tabNames = listOf("Запросы", "Блоки", "Клиенты", "Апстримы")
+            val fullList = remember(stats, topActivityTab) {
+                extractTopActivityEntries(stats, topActivityTab)
+            }
+            val barColor = if (topActivityTab == 1) Color(0xFFE53935) else MiuixTheme.colorScheme.primary
+            HyperBottomSheet(
+                show = showAllTopSheet,
+                title = "Топ: ${tabNames[topActivityTab]}",
+                uiPrefs = state.uiPrefs,
+                backdrop = backdrop,
+                onDismissRequest = { showAllTopSheet = false },
+            ) {
+                val maxCount = (fullList.firstOrNull()?.second ?: 1L).coerceAtLeast(1L)
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                ) {
+                    items(fullList, key = { it.first }) { (name, count) ->
+                        TopActivityBarRow(
+                            name = name,
+                            count = count,
+                            maxCount = maxCount,
+                            accentColor = barColor,
+                        )
+                    }
                 }
             }
         }
@@ -469,5 +484,136 @@ fun DashboardScreen(
                 viewModel.resetStats()
             },
         )
+    }
+}
+
+private fun extractTopActivityEntries(stats: StatsResponse, tab: Int): List<Pair<String, Long>> {
+    val source = when (tab) {
+        0 -> stats.topQueriedDomains
+        1 -> stats.topBlockedDomains
+        2 -> stats.topClients
+        else -> stats.topUpstreamsResponses
+    }
+    return source.mapNotNull { map ->
+        val e = map.entries.firstOrNull() ?: return@mapNotNull null
+        e.key to e.value
+    }
+}
+
+@Composable
+private fun TopActivityCard(
+    stats: StatsResponse,
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    onShowAll: () -> Unit,
+) {
+    val tabs = remember { listOf("Запросы", "Блоки", "Клиенты", "Апстримы") }
+    val allItems = remember(stats, selectedTab) { extractTopActivityEntries(stats, selectedTab) }
+    val visibleItems = remember(allItems) { allItems.take(4) }
+    val maxCount = (allItems.firstOrNull()?.second ?: 1L).coerceAtLeast(1L)
+    val accentColor = if (selectedTab == 1) Color(0xFFE53935) else MiuixTheme.colorScheme.primary
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(14.dp),
+    ) {
+        HyperSegmentedTabs(
+            tabs = tabs,
+            selectedIndex = selectedTab,
+            onSelect = onSelectTab,
+        )
+        Spacer(Modifier.height(14.dp))
+        if (visibleItems.isEmpty()) {
+            Text(
+                text = "Нет данных за выбранный период",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                visibleItems.forEach { (name, count) ->
+                    TopActivityBarRow(
+                        name = name,
+                        count = count,
+                        maxCount = maxCount,
+                        accentColor = accentColor,
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            GlassSheetDivider()
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onShowAll)
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${visibleItems.size} из ${allItems.size}",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Text(
+                    text = "Все записи >",
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopActivityBarRow(
+    name: String,
+    count: Long,
+    maxCount: Long,
+    accentColor: Color,
+) {
+    val ratio = (count.toFloat() / maxCount.toFloat()).coerceIn(0.03f, 1f)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = name,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = formatCompactNumber(count),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = accentColor,
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MiuixTheme.colorScheme.secondaryContainer),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(ratio)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(accentColor),
+            )
+        }
     }
 }

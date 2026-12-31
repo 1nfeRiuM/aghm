@@ -37,6 +37,7 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ContactsFill
+import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.HomeFill
 import top.yukonga.miuix.kmp.icon.symbol.Log
 import top.yukonga.miuix.kmp.icon.symbol.SettingsFill
@@ -131,7 +132,6 @@ fun MainShell(
         )
     }
 
-    // Root Scaffold provides MiuixPopupHost above NavDisplay (matching official Miuix AppContent)
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
@@ -150,9 +150,8 @@ fun MainShell(
                 entry<AghmRoute.Main>(swipeDismiss = NavSwipeDirection.LeftToRight) {
                     MainTabsHost(
                         viewModel = viewModel,
-                        onOpenClientDetail = { name -> pushRoute(AghmRoute.ClientDetail(name)) },
+                        onOpenClientDetail = { route -> pushRoute(route) },
                         onOpenDnsSettings = { pushRoute(AghmRoute.DnsSettings) },
-                        onOpenFiltering = { pushRoute(AghmRoute.Filtering) },
                         onOpenServers = { pushRoute(AghmRoute.Servers) },
                         onOpenAccessControl = { pushRoute(AghmRoute.AccessControl) },
                         onOpenThemeSettings = { pushRoute(AghmRoute.ThemeSettings) },
@@ -166,16 +165,14 @@ fun MainShell(
                     ClientDetailScreen(
                         viewModel = viewModel,
                         clientName = route.clientName,
+                        prefillIp = route.prefillIp,
+                        prefillName = route.prefillName,
                         onBack = popRoute,
                     )
                 }
 
                 entry<AghmRoute.DnsSettings>(swipeDismiss = NavSwipeDirection.LeftToRight) {
                     DnsSettingsScreen(viewModel = viewModel, onBack = popRoute)
-                }
-
-                entry<AghmRoute.Filtering>(swipeDismiss = NavSwipeDirection.LeftToRight) {
-                    FilteringScreen(viewModel = viewModel, onBack = popRoute)
                 }
 
                 entry<AghmRoute.Servers>(swipeDismiss = NavSwipeDirection.LeftToRight) {
@@ -191,7 +188,6 @@ fun MainShell(
                 }
             }
 
-            // Floating HyperOS toast pill
             AnimatedVisibility(
                 visible = state.toastMessage != null,
                 enter = fadeIn() + slideInVertically { it / 2 },
@@ -221,15 +217,14 @@ fun MainShell(
 @Composable
 private fun MainTabsHost(
     viewModel: AghmViewModel,
-    onOpenClientDetail: (String?) -> Unit,
+    onOpenClientDetail: (AghmRoute.ClientDetail) -> Unit,
     onOpenDnsSettings: () -> Unit,
-    onOpenFiltering: () -> Unit,
     onOpenServers: () -> Unit,
     onOpenAccessControl: () -> Unit,
     onOpenThemeSettings: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 5 })
     val scope = rememberCoroutineScope()
     val mainPagerState = remember(pagerState, scope) { AghmPagerState(pagerState, scope) }
     val backdrop = rememberHyperBackdrop(state.uiPrefs)
@@ -248,24 +243,27 @@ private fun MainTabsHost(
 
     val homeIcon = remember { MiuixIcons.Symbol.HomeFill.toImageVector() }
     val logIcon = remember { MiuixIcons.Symbol.Log.toImageVector() }
+    val filterIcon = remember { MiuixIcons.Symbol.Filter.toImageVector() }
     val clientsIcon = remember { MiuixIcons.Symbol.ContactsFill.toImageVector() }
     val settingsIcon = remember { MiuixIcons.Symbol.SettingsFill.toImageVector() }
 
-    val glassItems = remember(homeIcon, logIcon, clientsIcon, settingsIcon) {
+    val glassItems = remember(homeIcon, logIcon, filterIcon, clientsIcon, settingsIcon) {
         listOf(
             GlassNavigationItem(icon = homeIcon, label = "Обзор"),
             GlassNavigationItem(icon = logIcon, label = "Журнал"),
+            GlassNavigationItem(icon = filterIcon, label = "Фильтры"),
             GlassNavigationItem(icon = clientsIcon, label = "Клиенты"),
-            GlassNavigationItem(icon = settingsIcon, label = "Ещё"),
+            GlassNavigationItem(icon = settingsIcon, label = "Настройки"),
         )
     }
 
-    val navItems = remember(homeIcon, logIcon, clientsIcon, settingsIcon) {
+    val navItems = remember(homeIcon, logIcon, filterIcon, clientsIcon, settingsIcon) {
         listOf(
             NavigationItem("Обзор", homeIcon),
             NavigationItem("Журнал", logIcon),
+            NavigationItem("Фильтры", filterIcon),
             NavigationItem("Клиенты", clientsIcon),
-            NavigationItem("Ещё", settingsIcon),
+            NavigationItem("Настройки", settingsIcon),
         )
     }
 
@@ -285,7 +283,7 @@ private fun MainTabsHost(
                     backdrop = backdrop,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
+                        .padding(horizontal = 16.dp),
                 )
             } else {
                 NavigationBar(
@@ -319,23 +317,26 @@ private fun MainTabsHost(
                         viewModel = viewModel,
                         outerBottomPadding = innerPadding.calculateBottomPadding(),
                         onOpenServers = onOpenServers,
-                        onOpenClientsTab = { mainPagerState.animateToPage(2) },
+                        onOpenClientsTab = { mainPagerState.animateToPage(3) },
                     )
                     1 -> QueryLogScreen(
                         viewModel = viewModel,
                         outerBottomPadding = innerPadding.calculateBottomPadding(),
                     )
-                    2 -> ClientsScreen(
+                    2 -> FilteringScreen(
+                        viewModel = viewModel,
+                        outerBottomPadding = innerPadding.calculateBottomPadding(),
+                    )
+                    3 -> ClientsScreen(
                         viewModel = viewModel,
                         outerBottomPadding = innerPadding.calculateBottomPadding(),
                         onOpenClientDetail = onOpenClientDetail,
                     )
-                    3 -> SettingsScreen(
+                    4 -> SettingsScreen(
                         viewModel = viewModel,
                         outerBottomPadding = innerPadding.calculateBottomPadding(),
                         onOpenServers = onOpenServers,
                         onOpenDnsSettings = onOpenDnsSettings,
-                        onOpenFiltering = onOpenFiltering,
                         onOpenAccessControl = onOpenAccessControl,
                         onOpenThemeSettings = onOpenThemeSettings,
                     )

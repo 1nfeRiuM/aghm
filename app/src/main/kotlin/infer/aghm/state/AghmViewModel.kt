@@ -38,6 +38,7 @@ data class AghmUiState(
     val clients: List<ClientEntry> = emptyList(),
     val autoClients: List<AutoClient> = emptyList(),
     val supportedTags: List<String> = emptyList(),
+    val sniProxySupported: Boolean = false,
     val clientsError: String? = null,
 
     val isLoadingDns: Boolean = false,
@@ -50,6 +51,7 @@ data class AghmUiState(
     val rewriteSettings: RewriteSettings = RewriteSettings(true),
     val accessList: AccessList? = null,
     val filteringError: String? = null,
+    val ruleTemplates: List<RuleTemplate> = emptyList(),
 
     val toastMessage: String? = null,
     val updateState: UpdateUiState = UpdateUiState.Idle,
@@ -72,11 +74,13 @@ class AghmViewModel(application: Application) : AndroidViewModel(application) {
         val servers = prefs.loadServers()
         val activeId = prefs.loadActiveServerId() ?: servers.firstOrNull()?.id
         val uiPrefs = prefs.loadUiPreferences()
+        val templates = prefs.loadRuleTemplates()
         _state.update {
             it.copy(
                 servers = servers,
                 activeServerId = activeId,
                 uiPrefs = uiPrefs,
+                ruleTemplates = templates,
             )
         }
         rebuildApiClient()
@@ -330,6 +334,7 @@ class AghmViewModel(application: Application) : AndroidViewModel(application) {
                         clients = res.clients,
                         autoClients = res.autoClients,
                         supportedTags = res.supportedTags,
+                        sniProxySupported = res.sniProxySupported,
                         tlsStatus = tls ?: it.tlsStatus,
                         clientsError = null,
                     )
@@ -383,6 +388,34 @@ class AghmViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Ошибка: ${it.message}")
             }
         }
+    }
+
+    suspend fun setClientSniProxy(
+        name: String,
+        enabled: Boolean,
+        ipv4: String? = null,
+        ipv6: String? = null,
+    ): Result<Unit> {
+        val api = apiClient ?: return Result.failure(IllegalStateException("Сервер не выбран"))
+        return runCatching {
+            api.setClientSniProxy(name, enabled, ipv4, ipv6)
+            refreshClients()
+            showToast(if (enabled) "SNI-прокси включён для $name" else "SNI-прокси выключен для $name")
+        }
+    }
+
+    fun addRuleTemplate(name: String, content: String) {
+        val next = _state.value.ruleTemplates + RuleTemplate(name = name.trim(), content = content.trim())
+        prefs.saveRuleTemplates(next)
+        _state.update { it.copy(ruleTemplates = next) }
+        showToast("Шаблон «$name» сохранён")
+    }
+
+    fun deleteRuleTemplate(id: String) {
+        val next = _state.value.ruleTemplates.filterNot { it.id == id }
+        prefs.saveRuleTemplates(next)
+        _state.update { it.copy(ruleTemplates = next) }
+        showToast("Шаблон удалён")
     }
 
     // --- DNS Settings & Fork NXDOMAIN Retry ---

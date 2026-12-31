@@ -29,7 +29,6 @@ fun SettingsScreen(
     outerBottomPadding: Dp,
     onOpenServers: () -> Unit,
     onOpenDnsSettings: () -> Unit,
-    onOpenFiltering: () -> Unit,
     onOpenAccessControl: () -> Unit,
     onOpenThemeSettings: () -> Unit,
 ) {
@@ -90,12 +89,6 @@ fun SettingsScreen(
                             title = "Настройки DNS и NXDOMAIN Retry",
                             summary = if (hasServer) "Upstream, кэш, DNSSEC, лимит QPS, NXDOMAIN Retry" else "Подключите сервер для управления",
                             onClick = onOpenDnsSettings,
-                            enabled = hasServer,
-                        )
-                        ArrowPreference(
-                            title = "Фильтры и DNS-перезаписи",
-                            summary = if (hasServer) "Списки блокировок, белые списки, глобальные перезаписи" else "Подключите сервер для управления",
-                            onClick = onOpenFiltering,
                             enabled = hasServer,
                         )
                         ArrowPreference(

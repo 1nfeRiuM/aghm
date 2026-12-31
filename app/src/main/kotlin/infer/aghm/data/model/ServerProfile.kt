@@ -26,3 +26,11 @@ data class UiPreferences(
     val autoCheckUpdates: Boolean = true,
     val queryLogLimit: Int = 100,
 )
+
+@Serializable
+data class RuleTemplate(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val content: String,
+    val isBuiltIn: Boolean = false,
+)

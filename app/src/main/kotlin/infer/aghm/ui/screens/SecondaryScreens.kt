@@ -1,13 +1,17 @@
 package infer.aghm.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
@@ -25,6 +29,8 @@ import infer.aghm.ui.components.rememberHyperBackdrop
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.CheckCircleFill
@@ -205,13 +211,24 @@ fun ServersScreen(
                 TextField(state = urlState, label = "URL (https://dns.example.com)", useLabelAsPlaceholder = true)
                 TextField(state = userState, label = "Логин (опционально)", useLabelAsPlaceholder = true)
                 TextField(state = passState, label = "Пароль (опционально)", useLabelAsPlaceholder = true)
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
-                        title = "Доверять самоподписанному TLS",
-                        summary = "Для локальных серверов с собственным сертификатом",
-                        checked = allowSelfSigned,
-                        onCheckedChange = { allowSelfSigned = it },
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Доверять самоподписанному TLS", style = MiuixTheme.textStyles.body2)
+                        Text(
+                            "Для локальных серверов",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    Switch(checked = allowSelfSigned, onCheckedChange = { allowSelfSigned = it })
                 }
                 if (testResult != null) {
                     Text(
@@ -224,8 +241,7 @@ fun ServersScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    TextButton(
-                        text = if (isTesting) "Проверка..." else "Проверить",
+                    GlassDialogButton(
                         enabled = !isTesting,
                         onClick = {
                             val candidate = ServerProfile(
@@ -242,20 +258,21 @@ fun ServersScreen(
                                 val res = viewModel.testServerConnection(candidate)
                                 isTesting = false
                                 testResult = res.fold(
-                                    onSuccess = { "OK • AdGuard Home v${it.version}" },
+                                    onSuccess = { "OK • AdGuard Home v${it.version.trimStart('v', 'V')}" },
                                     onFailure = { "Ошибка: ${it.message}" },
                                 )
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = "Сохранить",
+                    ) {
+                        Text(if (isTesting) "Проверка..." else "Проверить", style = MiuixTheme.textStyles.button)
+                    }
+                    GlassDialogButton(
                         onClick = {
                             val url = urlState.text.toString().trim()
                             if (url.isBlank() || url == "http://" || url == "https://") {
                                 testResult = "Укажите корректный URL сервера"
-                                return@TextButton
+                                return@GlassDialogButton
                             }
                             val profile = ServerProfile(
                                 id = editingId ?: UUID.randomUUID().toString(),
@@ -268,9 +285,11 @@ fun ServersScreen(
                             viewModel.saveServer(profile, selectImmediately = true)
                             showEditor = false
                         },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        role = GlassDialogButtonRole.Primary,
                         modifier = Modifier.weight(1f),
-                    )
+                    ) {
+                        Text("Сохранить", style = MiuixTheme.textStyles.button)
+                    }
                 }
             }
         }

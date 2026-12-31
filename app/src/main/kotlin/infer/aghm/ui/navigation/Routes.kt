@@ -9,13 +9,14 @@ sealed interface AghmRoute : NavKey {
     data object Main : AghmRoute
 
     @Serializable
-    data class ClientDetail(val clientName: String?) : AghmRoute
+    data class ClientDetail(
+        val clientName: String?,
+        val prefillIp: String? = null,
+        val prefillName: String? = null,
+    ) : AghmRoute
 
     @Serializable
     data object DnsSettings : AghmRoute
-
-    @Serializable
-    data object Filtering : AghmRoute
 
     @Serializable
     data object Servers : AghmRoute

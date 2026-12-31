@@ -2,6 +2,7 @@ package infer.aghm.data.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import infer.aghm.data.model.RuleTemplate
 import infer.aghm.data.model.ServerProfile
 import infer.aghm.data.model.UiPreferences
 import kotlinx.serialization.encodeToString
@@ -40,9 +41,19 @@ class AppPreferences(context: Context) {
         prefs.edit().putString(KEY_UI_PREFS, json.encodeToString(uiPrefs)).apply()
     }
 
+    fun loadRuleTemplates(): List<RuleTemplate> {
+        val raw = prefs.getString(KEY_RULE_TEMPLATES, null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<RuleTemplate>>(raw) }.getOrDefault(emptyList())
+    }
+
+    fun saveRuleTemplates(templates: List<RuleTemplate>) {
+        prefs.edit().putString(KEY_RULE_TEMPLATES, json.encodeToString(templates)).apply()
+    }
+
     companion object {
         private const val KEY_SERVERS = "servers_json"
         private const val KEY_ACTIVE_SERVER = "active_server_id"
         private const val KEY_UI_PREFS = "ui_prefs_json"
+        private const val KEY_RULE_TEMPLATES = "rule_templates_json"
     }
 }

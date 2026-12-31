@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +49,9 @@ import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 val RUSSIAN_REFRESH_TEXTS = listOf(
@@ -56,6 +60,30 @@ val RUSSIAN_REFRESH_TEXTS = listOf(
     "Обновление...",
     "Обновлено",
 )
+
+private val LOCAL_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault())
+
+fun formatQueryTime(rfc3339: String): String {
+    if (rfc3339.isBlank()) return ""
+    return runCatching { LOCAL_TIME_FMT.format(Instant.parse(rfc3339)) }
+        .getOrElse { rfc3339.substringAfter('T', "").take(8) }
+}
+
+fun translateQueryReason(reason: String): String = when (reason) {
+    "NotFilteredNotFound" -> "Обработан"
+    "NotFilteredWhiteList" -> "В белом списке"
+    "NotFilteredError" -> "Ошибка обработки"
+    "FilteredBlackList" -> "Заблокирован фильтром"
+    "FilteredSafeBrowsing" -> "Безопасный просмотр"
+    "FilteredParental" -> "Родительский контроль"
+    "FilteredInvalid" -> "Некорректный запрос"
+    "FilteredSafeSearch" -> "Безопасный поиск"
+    "FilteredBlockedService" -> "Заблокированный сервис"
+    "Rewrite" -> "Перезапись DNS"
+    "RewriteEtcHosts" -> "Перезапись (/etc/hosts)"
+    "RewriteRule" -> "Перезапись правилом"
+    else -> reason.ifBlank { "Обработан" }
+}
 
 fun formatElapsedMs(raw: String): String {
     val ms = raw.toDoubleOrNull() ?: return "$raw мс"
@@ -81,6 +109,7 @@ fun HyperTopAppBar(
     lazyListState: LazyListState? = null,
     subtitle: String = "",
     expandable: Boolean = true,
+    contentModifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
@@ -88,16 +117,10 @@ fun HyperTopAppBar(
     if (uiPrefs.useGlass) {
         val surfaceColor = MiuixTheme.colorScheme.surface
         val bandBrush = remember(surfaceColor) { GlassTopAppBarDefaults.bandBrush(surfaceColor) }
-        val isScrolled by remember(scrollBehavior, lazyListState) {
-            computedStateOf {
-                (lazyListState?.canScrollBackward == true) ||
-                    scrollBehavior.state.contentOffset < -1f ||
-                    scrollBehavior.state.overscrollOffset < -1f
-            }
-        }
         GlassTopAppBar(
             title = title,
             isContentScrolled = true,
+            contentModifier = contentModifier,
             expandable = expandable,
             subtitle = subtitle,
             backdrop = backdrop,
@@ -112,6 +135,7 @@ fun HyperTopAppBar(
     } else {
         TopAppBar(
             title = title,
+            modifier = contentModifier,
             subtitle = subtitle,
             expandable = expandable,
             scrollBehavior = scrollBehavior,
@@ -331,65 +355,179 @@ fun QuotaProgressRow(
 fun HourlyQueriesChart(
     queries: List<Long>,
     blocked: List<Long>,
+    timeUnits: String = "hours",
     modifier: Modifier = Modifier,
 ) {
     val primaryColor = MiuixTheme.colorScheme.primary
     val blockedColor = Color(0xFFE53935)
     val trackColor = MiuixTheme.colorScheme.secondaryContainer
+    val axisColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
 
     val maxVal = remember(queries) { (queries.maxOrNull() ?: 1L).coerceAtLeast(1L) }
 
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(110.dp),
-    ) {
-        if (queries.isEmpty()) return@Canvas
-        val count = queries.size
-        val gap = 4.dp.toPx()
-        val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(3.dp.toPx())
-        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
-
-        for (i in 0 until count) {
-            val x = i * (barWidth + gap)
-            val totalRatio = (queries[i].toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
-            val blockedRatio = ((blocked.getOrNull(i) ?: 0L).toFloat() / maxVal.toFloat()).coerceIn(0f, totalRatio)
-
-            drawRoundRect(
-                color = trackColor,
-                topLeft = Offset(x, 0f),
-                size = Size(barWidth, size.height),
-                cornerRadius = radius,
-            )
-
-            val totalHeight = (size.height * totalRatio).coerceAtLeast(if (queries[i] > 0) 4.dp.toPx() else 0f)
-            if (totalHeight > 0f) {
-                drawRoundRect(
-                    color = primaryColor,
-                    topLeft = Offset(x, size.height - totalHeight),
-                    size = Size(barWidth, totalHeight),
-                    cornerRadius = radius,
-                )
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(120.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                Text(formatCompactNumber(maxVal), fontSize = 10.sp, color = axisColor)
+                Text(formatCompactNumber(maxVal / 2L), fontSize = 10.sp, color = axisColor)
+                Text("0", fontSize = 10.sp, color = axisColor)
             }
 
-            val blockedHeight = (size.height * blockedRatio).coerceAtLeast(if ((blocked.getOrNull(i) ?: 0L) > 0) 3.dp.toPx() else 0f)
-            if (blockedHeight > 0f) {
-                drawRoundRect(
-                    color = blockedColor,
-                    topLeft = Offset(x, size.height - blockedHeight),
-                    size = Size(barWidth, blockedHeight),
-                    cornerRadius = radius,
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                if (queries.isEmpty()) return@Canvas
+                val count = queries.size
+                val gap = 4.dp.toPx()
+                val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(3.dp.toPx())
+                val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+
+                for (i in 0 until count) {
+                    val x = i * (barWidth + gap)
+                    val totalRatio = (queries[i].toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
+                    val blockedRatio = ((blocked.getOrNull(i) ?: 0L).toFloat() / maxVal.toFloat()).coerceIn(0f, totalRatio)
+
+                    drawRoundRect(
+                        color = trackColor,
+                        topLeft = Offset(x, 0f),
+                        size = Size(barWidth, size.height),
+                        cornerRadius = radius,
+                    )
+
+                    val totalHeight = (size.height * totalRatio).coerceAtLeast(if (queries[i] > 0) 4.dp.toPx() else 0f)
+                    if (totalHeight > 0f) {
+                        drawRoundRect(
+                            color = primaryColor,
+                            topLeft = Offset(x, size.height - totalHeight),
+                            size = Size(barWidth, totalHeight),
+                            cornerRadius = radius,
+                        )
+                    }
+
+                    val blockedHeight = (size.height * blockedRatio).coerceAtLeast(if ((blocked.getOrNull(i) ?: 0L) > 0) 3.dp.toPx() else 0f)
+                    if (blockedHeight > 0f) {
+                        drawRoundRect(
+                            color = blockedColor,
+                            topLeft = Offset(x, size.height - blockedHeight),
+                            size = Size(barWidth, blockedHeight),
+                            cornerRadius = radius,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 34.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            val unitSuffix = if (timeUnits == "days") "д" else "ч"
+            val total = queries.size.coerceAtLeast(1)
+            Text("-$total$unitSuffix", fontSize = 10.sp, color = axisColor)
+            Text("-${total / 2}$unitSuffix", fontSize = 10.sp, color = axisColor)
+            Text(if (timeUnits == "days") "Сегодня" else "Сейчас", fontSize = 10.sp, color = axisColor)
+        }
+    }
+}
+
+fun formatCompactNumber(value: Long): String = when {
+    value >= 1_000_000_000L -> String.format(Locale.US, "%.2fB", value / 1_000_000_000.0)
+    value >= 1_000_000L -> String.format(Locale.US, "%.2fM", value / 1_000_000.0)
+    value >= 10_000L -> String.format(Locale.US, "%.1fK", value / 1_000.0)
+    value >= 1_000L -> String.format(Locale.US, "%.2fK", value / 1_000.0)
+    else -> value.toString()
+}
+
+@Composable
+fun HyperSegmentedTabs(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        tabs.forEachIndexed { idx, label ->
+            val active = selectedIndex == idx
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (active) MiuixTheme.colorScheme.primary else Color.Transparent)
+                    .clickable { onSelect(idx) }
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 12.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (active) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
-fun formatCompactNumber(value: Long): String = when {
-    value >= 1_000_000_000L -> String.format(Locale.US, "%.1fB", value / 1_000_000_000.0)
-    value >= 1_000_000L -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)
-    value >= 10_000L -> String.format(Locale.US, "%.1fK", value / 1_000.0)
-    else -> value.toString()
+@Composable
+fun GlassSheetDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .height(0.5.dp)
+            .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.25f)),
+    )
+}
+
+@Composable
+fun GlassSheetInfoRow(
+    title: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = value,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+    }
 }
 
 @Composable
