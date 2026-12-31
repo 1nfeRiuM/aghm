@@ -14,8 +14,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
@@ -64,9 +65,22 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
 
+private enum class RuleKind { REWRITE, BLOCK, ALLOW, OTHER }
+
+private data class ParsedUserRule(
+    val lineIndex: Int,
+    val rawLine: String,
+    val activeRule: String,
+    val enabled: Boolean,
+    val displayDomain: String,
+    val rewriteTarget: String?,
+    val kind: RuleKind,
+    val subGroup: String,
+)
+
 private data class RuleCategoryGroup(
     val title: String,
-    val rules: List<String>,
+    val rules: List<ParsedUserRule>,
 )
 
 private val BUILT_IN_RULE_TEMPLATES = listOf(
@@ -77,46 +91,125 @@ private val BUILT_IN_RULE_TEMPLATES = listOf(
     RuleTemplate("builtin_client_rule", "Правило для клиента", "||example.com^\$client='client_id'", true),
 )
 
-private fun parseRuleCategories(rules: List<String>): List<RuleCategoryGroup> {
-    val namedGroups = linkedMapOf<String, MutableList<String>>()
-    var currentSection: String? = null
-    val uncategorized = mutableListOf<String>()
+private fun pluralRu(n: Int, one: String, few: String, many: String): String {
+    val mod100 = n % 100
+    val mod10 = n % 10
+    return when {
+        mod100 in 11..19 -> "$n $many"
+        mod10 == 1 -> "$n $one"
+        mod10 in 2..4 -> "$n $few"
+        else -> "$n $many"
+    }
+}
 
-    for (raw in rules) {
+private fun isSeparatorComment(line: String): Boolean {
+    val stripped = line.trimStart('!', '#', ' ').trim()
+    if (stripped.isEmpty()) return true
+    return stripped.all { it == '=' || it == '-' || it == '_' || it == '*' || it == ' ' }
+}
+
+private fun looksLikeDisabledRule(line: String): String? {
+    val t = line.trim()
+    if (!t.startsWith("#") && !t.startsWith("!")) return null
+    val body = t.trimStart('#', '!', ' ').trim()
+    if (body.startsWith("||") || body.startsWith("@@||") || body.contains("\$dnsrewrite", ignoreCase = true)) {
+        return body
+    }
+    return null
+}
+
+private fun isMajorSectionHeader(cleanText: String): Boolean {
+    if (cleanText.matches(Regex("^\\d+\\.\\s+.+"))) return true
+    val letters = cleanText.filter { it.isLetter() }
+    if (letters.length >= 4 && letters.all { it.isUpperCase() }) return true
+    return false
+}
+
+private fun parseSingleRule(
+    lineIndex: Int,
+    rawLine: String,
+    activeRule: String,
+    enabled: Boolean,
+    subGroup: String,
+): ParsedUserRule {
+    val kind = when {
+        activeRule.contains("\$dnsrewrite", ignoreCase = true) -> RuleKind.REWRITE
+        activeRule.startsWith("@@") -> RuleKind.ALLOW
+        activeRule.startsWith("||") -> RuleKind.BLOCK
+        else -> RuleKind.OTHER
+    }
+    val rewriteTarget = if (kind == RuleKind.REWRITE) {
+        activeRule.substringAfter("\$dnsrewrite=", "")
+            .substringBefore(",")
+            .trim()
+            .ifBlank { null }
+    } else {
+        null
+    }
+    val displayDomain = activeRule
+        .removePrefix("@@")
+        .removePrefix("||")
+        .substringBefore("^")
+        .substringBefore("\$")
+        .trim()
+        .ifBlank { activeRule }
+
+    return ParsedUserRule(
+        lineIndex = lineIndex,
+        rawLine = rawLine,
+        activeRule = activeRule,
+        enabled = enabled,
+        displayDomain = displayDomain,
+        rewriteTarget = rewriteTarget,
+        kind = kind,
+        subGroup = subGroup,
+    )
+}
+
+private fun parseRuleCategories(rawRules: List<String>): List<RuleCategoryGroup> {
+    val groups = linkedMapOf<String, MutableList<ParsedUserRule>>()
+    var currentMajor: String? = null
+    var currentSub = ""
+
+    rawRules.forEachIndexed { idx, raw ->
         val line = raw.trim()
-        if (line.isEmpty()) continue
-        if (line.startsWith("! ===") && line.endsWith("===")) {
-            val clean = line.removePrefix("! ===").removeSuffix("===").trim()
-                .replace(Regex("\\(\\d+\\)$"), "").trim()
-            if (clean.isNotEmpty()) {
-                currentSection = clean
-                namedGroups.getOrPut(clean) { mutableListOf() }
-            }
-            continue
+        if (line.isEmpty()) return@forEachIndexed
+
+        val disabledBody = looksLikeDisabledRule(line)
+        if (disabledBody != null) {
+            val parsed = parseSingleRule(idx, raw, disabledBody, enabled = false, subGroup = currentSub)
+            val cat = currentMajor ?: detectRuleCategory(disabledBody)
+            groups.getOrPut(cat) { mutableListOf() }.add(parsed)
+            return@forEachIndexed
         }
+
         if (line.startsWith("!") || line.startsWith("#")) {
-            val header = line.trimStart('!', '#', '=', '-', ' ').trimEnd('=', '-', ' ')
-            if (header.length in 3..48 && !header.contains("http")) {
-                currentSection = header
-                namedGroups.getOrPut(header) { mutableListOf() }
+            if (isSeparatorComment(line)) return@forEachIndexed
+            val clean = line
+                .removePrefix("! ===")
+                .removeSuffix("===")
+                .trimStart('!', '#', '=', '-', ' ')
+                .trimEnd('=', '-', ' ')
+                .replace(Regex("\\s*\\(\\d+\\)$"), "")
+                .trim()
+            if (clean.isEmpty()) return@forEachIndexed
+
+            if (line.startsWith("! ===") || isMajorSectionHeader(clean)) {
+                currentMajor = clean
+                currentSub = ""
+                groups.getOrPut(clean) { mutableListOf() }
+            } else if (clean.length <= 52 && !clean.contains("http")) {
+                currentSub = clean
             }
-            continue
+            return@forEachIndexed
         }
-        if (currentSection != null) {
-            namedGroups.getOrPut(currentSection) { mutableListOf() }.add(line)
-        } else {
-            uncategorized.add(line)
-        }
+
+        val parsed = parseSingleRule(idx, raw, line, enabled = true, subGroup = currentSub)
+        val cat = currentMajor ?: detectRuleCategory(line)
+        groups.getOrPut(cat) { mutableListOf() }.add(parsed)
     }
 
-    if (uncategorized.isNotEmpty()) {
-        for (line in uncategorized) {
-            val cat = detectRuleCategory(line)
-            namedGroups.getOrPut(cat) { mutableListOf() }.add(line)
-        }
-    }
-
-    return namedGroups.entries
+    return groups.entries
         .filter { it.value.isNotEmpty() }
         .map { RuleCategoryGroup(it.key, it.value) }
 }
@@ -130,16 +223,18 @@ private fun detectRuleCategory(rule: String): String = when {
 
 private fun autoSortRulesList(rules: List<String>): List<String> {
     val cleanRules = rules.map { it.trim() }.filter {
-        it.isNotEmpty() && !it.startsWith("!") && !it.startsWith("#")
+        it.isNotEmpty() && (!it.startsWith("!") && !it.startsWith("#") || looksLikeDisabledRule(it) != null)
     }.distinct()
 
     val order = listOf("Перезаписи DNS", "Исключения", "Блокировки", "Прочие правила")
-    val grouped = cleanRules.groupBy { detectRuleCategory(it) }
+    val grouped = cleanRules.groupBy { r ->
+        detectRuleCategory(looksLikeDisabledRule(r) ?: r)
+    }
     val result = mutableListOf<String>()
     for (cat in order) {
         val list = grouped[cat]?.sorted().orEmpty()
         if (list.isNotEmpty()) {
-            result.add("! === $cat (${list.size}) ===")
+            result.add("! === $cat ===")
             result.addAll(list)
         }
     }
@@ -152,7 +247,6 @@ private fun insertRuleIntoMatchingCategory(existing: List<String>, newRule: Stri
     val targetCat = detectRuleCategory(trimmed)
     val mutable = existing.toMutableList()
 
-    // Find matching section header if present
     val headerIdx = mutable.indexOfFirst { line ->
         line.trim().startsWith("! ===") && line.contains(targetCat, ignoreCase = true)
     }
@@ -165,7 +259,6 @@ private fun insertRuleIntoMatchingCategory(existing: List<String>, newRule: Stri
         mutable.add(insertAt, trimmed)
         return mutable
     }
-    // No explicit sections yet: append with category header if file already has sections, else clean append
     val hasSections = mutable.any { it.trim().startsWith("! ===") }
     if (hasSections) {
         mutable.add("! === $targetCat ===")
@@ -216,12 +309,17 @@ fun FilteringScreen(
         }
     }
 
+    val activeListsCount = filtering?.filters?.count { it.enabled } ?: 0
+    val actualRulesCount = remember(filtering?.userRules) {
+        parseRuleCategories(filtering?.userRules.orEmpty()).sumOf { it.rules.size }
+    }
+
     Scaffold(
         topBar = {
             HyperTopAppBar(
                 title = "Фильтры",
                 subtitle = filtering?.let {
-                    "${it.filters.count { f -> f.enabled }} списков • ${state.rewrites.size} перезаписей • ${it.userRules.count { r -> r.isNotBlank() && !r.trim().startsWith("!") }} правил"
+                    "${pluralRu(activeListsCount, "список", "списка", "списков")} • ${pluralRu(state.rewrites.size, "перезапись", "перезаписи", "перезаписей")} • ${pluralRu(actualRulesCount, "правило", "правила", "правил")}"
                 } ?: "",
                 uiPrefs = state.uiPrefs,
                 scrollBehavior = scrollBehavior,
@@ -457,7 +555,7 @@ fun FilteringScreen(
             }
         }
 
-        // Glass Add Rule & Templates Sheet (smooth animated height + inserts into matching category!)
+        // Glass Add Rule & Templates Sheet
         var ruleModeTab by remember { mutableIntStateOf(0) }
         val builderDomain = rememberTextFieldState()
         val builderIp = rememberTextFieldState()
@@ -617,7 +715,7 @@ private fun FilterListsTabContent(
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .fillMaxSize(),
         contentPadding = PaddingValues(
-            bottom = outerBottomPadding + 44.dp,
+            bottom = outerBottomPadding + 64.dp,
             start = 12.dp,
             end = 12.dp,
         ),
@@ -701,7 +799,7 @@ private fun GlobalRewritesTabContent(
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .fillMaxSize(),
         contentPadding = PaddingValues(
-            bottom = outerBottomPadding + 44.dp,
+            bottom = outerBottomPadding + 64.dp,
             start = 12.dp,
             end = 12.dp,
         ),
@@ -751,8 +849,55 @@ private fun UserRulesTabContent(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val userRules = state.filteringStatus?.userRules.orEmpty()
-    val categories = remember(userRules) { parseRuleCategories(userRules) }
+    val allCategories = remember(userRules) { parseRuleCategories(userRules) }
     val collapsedMap = remember { mutableStateMapOf<String, Boolean>() }
+
+    var filterChip by remember { mutableIntStateOf(0) }
+    val filterLabels = remember { listOf("Все", "Перезаписи", "Блок", "Исключения", "Выкл") }
+
+    val filteredCategories = remember(allCategories, filterChip) {
+        if (filterChip == 0) {
+            allCategories
+        } else {
+            allCategories.mapNotNull { group ->
+                val matching = group.rules.filter { r ->
+                    when (filterChip) {
+                        1 -> r.kind == RuleKind.REWRITE
+                        2 -> r.kind == RuleKind.BLOCK
+                        3 -> r.kind == RuleKind.ALLOW
+                        else -> !r.enabled
+                    }
+                }
+                if (matching.isEmpty()) null else group.copy(rules = matching)
+            }
+        }
+    }
+
+    fun toggleSingleRule(rule: ParsedUserRule, enable: Boolean) {
+        val next = userRules.toMutableList()
+        if (rule.lineIndex in next.indices) {
+            next[rule.lineIndex] = if (enable) rule.activeRule else "# ${rule.activeRule}"
+            viewModel.saveUserRules(next)
+        }
+    }
+
+    fun toggleCategoryRules(group: RuleCategoryGroup, enable: Boolean) {
+        val next = userRules.toMutableList()
+        group.rules.forEach { rule ->
+            if (rule.lineIndex in next.indices) {
+                next[rule.lineIndex] = if (enable) rule.activeRule else "# ${rule.activeRule}"
+            }
+        }
+        viewModel.saveUserRules(next)
+    }
+
+    fun deleteSingleRule(rule: ParsedUserRule) {
+        val next = userRules.toMutableList()
+        if (rule.lineIndex in next.indices) {
+            next.removeAt(rule.lineIndex)
+            viewModel.saveUserRules(next)
+        }
+    }
 
     AnimatedContent(
         targetState = isRawMode,
@@ -770,7 +915,7 @@ private fun UserRulesTabContent(
                     .fillMaxSize()
                     .imePadding(),
                 contentPadding = PaddingValues(
-                    bottom = outerBottomPadding + 44.dp,
+                    bottom = outerBottomPadding + 64.dp,
                     start = 12.dp,
                     end = 12.dp,
                 ),
@@ -823,28 +968,59 @@ private fun UserRulesTabContent(
                     .nestedScroll(scrollBehavior.nestedScrollConnection)
                     .fillMaxSize(),
                 contentPadding = PaddingValues(
-                    bottom = outerBottomPadding + 44.dp,
+                    bottom = outerBottomPadding + 64.dp,
                     start = 12.dp,
                     end = 12.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (categories.isEmpty()) {
+                item(key = "rules_filter_chips") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        itemsIndexed(filterLabels) { idx, label ->
+                            val selected = filterChip == idx
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainer,
+                                    )
+                                    .clickable { filterChip = idx }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MiuixTheme.textStyles.body2,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (filteredCategories.isEmpty()) {
                     item(key = "empty_rules") {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             insideMargin = PaddingValues(18.dp),
                         ) {
                             Text(
-                                text = "Пользовательских правил пока нет. Нажмите +, чтобы добавить правило или шаблон.",
+                                text = "Правил по выбранному фильтру нет. Нажмите +, чтобы добавить правило или шаблон.",
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         }
                     }
                 } else {
-                    items(categories, key = { it.title }) { group ->
+                    items(filteredCategories, key = { it.title }) { group ->
                         val isCollapsed = collapsedMap[group.title] == true
+                        val activeInGroup = group.rules.count { it.enabled }
+                        val anyEnabled = activeInGroup > 0
+
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -857,33 +1033,32 @@ private fun UserRulesTabContent(
                                     .clickable { collapsedMap[group.title] = !isCollapsed }
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text = group.title,
-                                        style = MiuixTheme.textStyles.headline2,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    StatusPill(
-                                        text = "${group.rules.size}",
-                                        backgroundColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                        textColor = MiuixTheme.colorScheme.primary,
-                                    )
-                                }
                                 Icon(
                                     painter = rememberSymbolPainter(
                                         if (isCollapsed) MiuixIcons.Symbol.ArrowDown else MiuixIcons.Symbol.ArrowUp,
                                     ),
                                     contentDescription = if (isCollapsed) "Развернуть" else "Свернуть",
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = group.title,
+                                    style = MiuixTheme.textStyles.headline2,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                StatusPill(
+                                    text = "$activeInGroup/${group.rules.size}",
+                                    backgroundColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    textColor = MiuixTheme.colorScheme.primary,
+                                )
+                                Switch(
+                                    checked = anyEnabled,
+                                    onCheckedChange = { enable -> toggleCategoryRules(group, enable) },
                                 )
                             }
 
@@ -896,39 +1071,70 @@ private fun UserRulesTabContent(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 14.dp, end = 6.dp, bottom = 8.dp),
+                                        .padding(start = 14.dp, end = 12.dp, bottom = 8.dp),
                                 ) {
                                     group.rules.forEach { rule ->
                                         GlassSheetDivider()
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(vertical = 4.dp),
+                                                .padding(vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            Text(
-                                                text = rule,
-                                                fontSize = 12.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                color = MiuixTheme.colorScheme.onSurface,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            IconButton(
-                                                onClick = {
-                                                    val next = userRules.filterNot { it.trim() == rule }
-                                                    viewModel.saveUserRules(next)
-                                                },
-                                            ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = rule.displayDomain,
+                                                    style = MiuixTheme.textStyles.body1,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = if (rule.enabled) {
+                                                        MiuixTheme.colorScheme.onSurface
+                                                    } else {
+                                                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Spacer(Modifier.height(4.dp))
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    val (pillText, pillColor) = when {
+                                                        !rule.enabled -> "Выкл" to MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                                        rule.kind == RuleKind.REWRITE -> "→ ${rule.rewriteTarget ?: "Rewrite"}" to Color(0xFF7B61FF)
+                                                        rule.kind == RuleKind.BLOCK -> "Блок" to Color(0xFFE53935)
+                                                        rule.kind == RuleKind.ALLOW -> "Исключение" to Color(0xFF2E9B5F)
+                                                        else -> "Правило" to MiuixTheme.colorScheme.primary
+                                                    }
+                                                    StatusPill(
+                                                        text = pillText,
+                                                        backgroundColor = pillColor.copy(alpha = 0.14f),
+                                                        textColor = pillColor,
+                                                    )
+                                                    if (rule.subGroup.isNotBlank()) {
+                                                        Text(
+                                                            text = rule.subGroup,
+                                                            style = MiuixTheme.textStyles.footnote2,
+                                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            IconButton(onClick = { deleteSingleRule(rule) }) {
                                                 Icon(
                                                     painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
                                                     contentDescription = "Удалить правило",
-                                                    tint = Color(0xFFE53935),
+                                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                                     modifier = Modifier.size(18.dp),
                                                 )
                                             }
+                                            Switch(
+                                                checked = rule.enabled,
+                                                onCheckedChange = { enable -> toggleSingleRule(rule, enable) },
+                                            )
                                         }
                                     }
                                 }

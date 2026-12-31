@@ -35,7 +35,7 @@ class AghApiClient(
         explicitNulls = false
     }
 
-    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val jsonMediaType = "application/json".toMediaType()
 
     private val client: OkHttpClient = buildHttpClient(profile)
 
@@ -97,7 +97,7 @@ class AghApiClient(
         val payload = if (body != null) json.encodeToString(body) else ""
         val request = Request.Builder()
             .url(buildUrl(path))
-            .post(payload.toRequestBody(jsonMediaType))
+            .post(payload.toByteArray(Charsets.UTF_8).toRequestBody(jsonMediaType))
             .build()
         executeRaw(request)
     }
@@ -109,7 +109,7 @@ class AghApiClient(
         val payload = json.encodeToString(body)
         val request = Request.Builder()
             .url(buildUrl(path))
-            .post(payload.toRequestBody(jsonMediaType))
+            .post(payload.toByteArray(Charsets.UTF_8).toRequestBody(jsonMediaType))
             .build()
         executeAndDecode(request)
     }
@@ -121,7 +121,7 @@ class AghApiClient(
         val payload = json.encodeToString(body)
         val request = Request.Builder()
             .url(buildUrl(path))
-            .put(payload.toRequestBody(jsonMediaType))
+            .put(payload.toByteArray(Charsets.UTF_8).toRequestBody(jsonMediaType))
             .build()
         executeRaw(request)
     }
